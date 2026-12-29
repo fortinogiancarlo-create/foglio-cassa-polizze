@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
     .row-expired-warn { background-color: #fef3c7; }
@@ -32,6 +33,10 @@
         <p class="text-xs sm:text-sm text-slate-300">Gestione scadenze, frazionamenti, sospensioni e incassi — alimentato da CSV Lista 2026</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <button id="btnDriveConnect" type="button" class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold transition flex items-center gap-1.5" title="Collega il tuo account Google Drive per sincronizzare automaticamente le polizze">
+          <span id="driveStatusDot" class="w-2 h-2 rounded-full bg-slate-300"></span>
+          <span id="btnDriveLabel">Connetti Google Drive</span>
+        </button>
         <button id="btnImport" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition border-2 border-transparent" title="Clicca o trascina qui il file CSV/JSON">Importa CSV/JSON</button>
         <input id="fileImport" type="file" accept=".csv,.json,.txt" class="hidden" />
         <button id="btnBackup" type="button" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition" title="Salva la situazione o apri un vecchio backup">Salvataggi / Backup</button>
@@ -413,6 +418,15 @@
     const CLIENT_NOTES_KEY = 'foglio_cassa_client_notes_v1';
     const ACI_FEE = 63;
 
+    // --- Configurazione Google Drive API ---
+    const GOOGLE_CLIENT_ID = '432805207561-5bq618rajj8onc95bl0iv8nm2cvmdkvk.apps.googleusercontent.com';
+    const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+    const DRIVE_FILE_NAME = 'foglio_cassa_polizze_db.json';
+    let googleTokenClient = null;
+    let driveAccessToken = null;
+    let driveFileId = null;
+    let driveSyncTimer = null;
+
     let policies = [];
     let clientNotes = {};
     let currentClientKey = '';
@@ -622,6 +636,137 @@
         localStorage.setItem(STORAGE_KEY, JSON.stringify(policies));
         localStorage.setItem(CLIENT_NOTES_KEY, JSON.stringify(clientNotes));
       } catch (e) {}
+      scheduleDriveSave();
+    }
+
+    // --- Funzioni di Sincronizzazione Google Drive ---
+    function updateDriveUI(state, label) {
+      const btn = document.getElementById('btnDriveConnect');
+      const dot = document.getElementById('driveStatusDot');
+      const lbl = document.getElementById('btnDriveLabel');
+      if (!btn || !dot || !lbl) return;
+      lbl.textContent = label;
+      if (state === 'connected') {
+        btn.className = 'px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-semibold transition flex items-center gap-1.5';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-300';
+      } else if (state === 'syncing') {
+        btn.className = 'px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold transition flex items-center gap-1.5';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-200 animate-pulse';
+      } else if (state === 'error') {
+        btn.className = 'px-3.5 py-2 rounded-lg bg-red-700 hover:bg-red-600 text-white text-sm font-semibold transition flex items-center gap-1.5';
+        dot.className = 'w-2 h-2 rounded-full bg-red-300';
+      } else {
+        btn.className = 'px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold transition flex items-center gap-1.5';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-300';
+      }
+    }
+
+    function initGoogleDriveAuth() {
+      if (!window.google || !google.accounts || !google.accounts.oauth2) {
+        showMessage('Libreria Google non ancora pronta. Riprova tra un secondo.', 'error');
+        return;
+      }
+      if (!googleTokenClient) {
+        googleTokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: GOOGLE_CLIENT_ID,
+          scope: DRIVE_SCOPE,
+          callback: async (tokenResponse) => {
+            if (tokenResponse.error) {
+              updateDriveUI('error', 'Errore Drive');
+              showMessage('Accesso Google Drive annullato o fallito.', 'error');
+              return;
+            }
+            driveAccessToken = tokenResponse.access_token;
+            updateDriveUI('syncing', 'Sincronizzazione...');
+            await loadFromGoogleDrive();
+          }
+        });
+      }
+      googleTokenClient.requestAccessToken({ prompt: driveAccessToken ? '' : 'consent' });
+    }
+
+    async function loadFromGoogleDrive() {
+      if (!driveAccessToken) return;
+      try {
+        const q = encodeURIComponent(`name = '${DRIVE_FILE_NAME}' and trashed = false`);
+        const listRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&spaces=drive`, {
+          headers: { Authorization: `Bearer ${driveAccessToken}` }
+        });
+        if (!listRes.ok) throw new Error(`Errore lettura Drive (${listRes.status})`);
+        const listData = await listRes.json();
+        if (listData.files && listData.files.length > 0) {
+          driveFileId = listData.files[0].id;
+          const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}?alt=media`, {
+            headers: { Authorization: `Bearer ${driveAccessToken}` }
+          });
+          if (!fileRes.ok) throw new Error(`Errore download file Drive (${fileRes.status})`);
+          const parsed = await fileRes.json();
+          const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.policies) ? parsed.policies : null);
+          if (arr) {
+            policies = arr.map(p => ({ ...p, importo: normalizeEuro(p.importo) }));
+            if (parsed && parsed.clientNotes && typeof parsed.clientNotes === 'object') {
+              clientNotes = parsed.clientNotes;
+            }
+            propagateRenewalDatesForSameTarga();
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(policies));
+              localStorage.setItem(CLIENT_NOTES_KEY, JSON.stringify(clientNotes));
+            } catch (e) {}
+            render();
+            updateDriveUI('connected', 'Drive connesso ✓');
+            showMessage(`Dati sincronizzati da Google Drive (${policies.length} polizze caricate).`);
+          }
+        } else {
+          await saveToGoogleDriveNow();
+          updateDriveUI('connected', 'Drive connesso ✓');
+          showMessage(`Creato nuovo archivio "${DRIVE_FILE_NAME}" su Google Drive.`);
+        }
+      } catch (err) {
+        updateDriveUI('error', 'Errore Drive');
+        showMessage(`Errore Google Drive: ${err.message}`, 'error');
+      }
+    }
+
+    function scheduleDriveSave() {
+      if (!driveAccessToken) return;
+      clearTimeout(driveSyncTimer);
+      updateDriveUI('syncing', 'Salvataggio Drive...');
+      driveSyncTimer = setTimeout(() => saveToGoogleDriveNow(), 1200);
+    }
+
+    async function saveToGoogleDriveNow() {
+      if (!driveAccessToken) return;
+      try {
+        const payload = JSON.stringify({
+          app: 'Foglio Cassa Polizze Assicurative',
+          savedAt: new Date().toISOString(),
+          count: policies.length,
+          policies,
+          clientNotes
+        });
+        const metadata = { name: DRIVE_FILE_NAME, mimeType: 'application/json' };
+        const boundary = '-------314159265358979323846';
+        const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${payload}\r\n--${boundary}--`;
+        const url = driveFileId
+          ? `https://www.googleapis.com/upload/drive/v3/files/${driveFileId}?uploadType=multipart`
+          : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+        const method = driveFileId ? 'PATCH' : 'POST';
+        const res = await fetch(url, {
+          method,
+          headers: {
+            Authorization: `Bearer ${driveAccessToken}`,
+            'Content-Type': `multipart/related; boundary="${boundary}"`
+          },
+          body
+        });
+        if (!res.ok) throw new Error(`Errore salvataggio Drive (${res.status})`);
+        const data = await res.json();
+        if (data && data.id) driveFileId = data.id;
+        updateDriveUI('connected', 'Drive connesso ✓');
+      } catch (err) {
+        updateDriveUI('error', 'Errore salvataggio');
+        showMessage(`Errore salvataggio su Drive: ${err.message}`, 'error');
+      }
     }
 
     function openClientModal(clientName) {
@@ -2222,6 +2367,8 @@
 
     document.getElementById('btnBulkPaidYes').addEventListener('click', () => applyBulkPaid('si'));
     document.getElementById('btnBulkPaidNo').addEventListener('click', () => applyBulkPaid('no'));
+
+    document.getElementById('btnDriveConnect').addEventListener('click', initGoogleDriveAuth);
 
     document.getElementById('btnClearAll').addEventListener('click', e => {
       if (policies.length === 0) {
