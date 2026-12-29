@@ -372,8 +372,8 @@
         <div id="resultCount" class="text-xs font-semibold text-slate-500"></div>
       </div>
 
-      <!-- Data Table -->
-      <div class="w-full rounded-xl border border-slate-200 overflow-hidden">
+      <!-- Data Table (Desktop) -->
+      <div class="hidden md:block w-full rounded-xl border border-slate-200 overflow-x-auto">
         <table class="w-full table-auto text-left border-collapse text-xs">
           <thead class="bg-slate-50 text-slate-600 text-[10px] uppercase tracking-wide border-b border-slate-200">
             <tr>
@@ -410,6 +410,9 @@
           <tbody id="policyTbody" class="divide-y divide-slate-200 text-[11px] leading-tight"></tbody>
         </table>
       </div>
+
+      <!-- Mobile Card List (Smartphone) -->
+      <div id="policyMobileList" class="md:hidden space-y-3"></div>
     </section>
   </main>
 
@@ -1255,15 +1258,84 @@
       });
 
       const tbody = document.getElementById('policyTbody');
+      const mobileList = document.getElementById('policyMobileList');
       if (filtered.length === 0) {
         const emptyMsg = policies.length === 0
           ? 'Nessuna polizza presente. Clicca su "Importa CSV/JSON" in alto per caricare il file Lista 2026.csv oppure inserisci una polizza dal modulo.'
           : 'Nessuna polizza trovata con i filtri selezionati.';
         const colspan = (showPaidAndStatus ? 13 : 12) + (showPaidCol ? 1 : 0) + (showCollectedDate ? 1 : 0) + (showSuspendCols ? 2 : 0) + (showSelectCol ? 1 : 0);
         tbody.innerHTML = `<tr><td colspan="${colspan}" class="py-10 px-4 text-center text-slate-500 font-medium">${emptyMsg}</td></tr>`;
+        if (mobileList) {
+          mobileList.innerHTML = `<div class="rounded-xl border border-slate-200 bg-slate-50 py-8 px-4 text-center text-sm text-slate-500 font-medium">${emptyMsg}</div>`;
+        }
         return;
       }
 
+      if (mobileList) {
+        mobileList.innerHTML = filtered.map(p => {
+          const matchDue = currentTab === 'expiring' ? getMatchingDueInRange(p, expFrom, expTo) : null;
+          const displayDateISO = (currentTab === 'expiring' && matchDue) ? matchDue : p.data;
+          const st = getStatusInfo(p, currentTab === 'expiring' ? displayDateISO : null, currentTab === 'active');
+          const sc = calcSchedule(displayDateISO, p.frazionamento, p.rinnovo);
+          const effectiveRenewalISO = p.prossimoRinnovo || (sc.nextRenewal ? formatISO(sc.nextRenewal) : '');
+          const garTxt = Array.isArray(p.garanzie) && p.garanzie.length ? p.garanzie.join(', ') : '';
+          const rinnovoVal = String(p.rinnovo || 'no').trim().toLowerCase() === 'si' ? 'si' : 'no';
+          const hasTessera = Array.isArray(p.garanzie) && p.garanzie.some(g => String(g).toLowerCase() === 'tessera');
+
+          const mIncassaBtn = currentTab === 'expiring'
+            ? (p.incassata === 'si' && p.dataIncasso && p.scadenzaLavorata === displayDateISO
+                ? `<span class="px-3 py-2 rounded-lg bg-emerald-200 border border-emerald-400 text-emerald-900 text-xs font-bold">✓ Lavorata</span>`
+                : `<button type="button" data-collect="${escapeHtml(p.id)}" data-due="${escapeHtml(displayDateISO || '')}" class="flex-1 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Incassa</button>`)
+            : '';
+
+          const mSuspendBtn = p.persa ? '' : (p.sospesa
+            ? (currentTab === 'expiring'
+                ? `<button type="button" data-cancel-suspend="${escapeHtml(p.id)}" class="px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold">Annulla Sosp.</button>`
+                : `<button type="button" data-resume="${escapeHtml(p.id)}" class="px-3 py-2 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-semibold">Riattiva</button>`)
+            : `<button type="button" data-suspend="${escapeHtml(p.id)}" data-due="${escapeHtml(displayDateISO || '')}" class="px-3 py-2 rounded-lg bg-blue-100 border border-blue-300 text-blue-900 text-xs font-semibold">Sospendi</button>`);
+
+          const mLostBtn = p.persa
+            ? `<button type="button" data-recover="${escapeHtml(p.id)}" class="px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold">Recupera +1a</button>`
+            : `<button type="button" data-lost="${escapeHtml(p.id)}" class="px-3 py-2 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-xs font-semibold">Persa</button>`;
+
+          const mImporto = currentTab === 'expiring'
+            ? `<input type="number" step="0.01" min="0" data-importo-id="${escapeHtml(p.id)}" value="${Number(normalizeEuro(p.importo)).toFixed(2)}" class="w-28 px-2 py-1 rounded-lg border border-slate-300 bg-white text-slate-900 text-right font-extrabold tabular-nums text-sm" />`
+            : `<span class="text-base font-extrabold text-slate-900 tabular-nums">${formatEUR(normalizeEuro(p.importo))}</span>`;
+
+          return `
+            <div class="rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2.5 ${st.rowClass || 'bg-white'}">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <button type="button" data-client="${escapeHtml(p.cliente)}" class="text-left text-sm font-extrabold text-slate-900 hover:text-indigo-700 leading-tight break-words">${escapeHtml(p.cliente)}</button>
+                  <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                    <span class="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[10px] font-bold">${escapeHtml(p.tipo)}</span>
+                    <span class="font-mono text-xs font-bold text-slate-700">${escapeHtml(p.targa || '—')}</span>
+                    <span class="text-[11px] text-slate-500">${escapeHtml(p.compagnia || '—')}</span>
+                  </div>
+                </div>
+                <div class="text-right shrink-0">
+                  ${mImporto}
+                  ${(hasTessera && rinnovoVal === 'si') ? '<div class="mt-0.5 text-[10px] font-bold text-amber-900">+ ACI €63</div>' : ''}
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 pt-1 border-t border-slate-200/70">
+                <div><span class="text-slate-500">Scad.:</span> <strong class="tabular-nums">${formatDateIT(displayDateISO)}</strong></div>
+                <div class="capitalize"><span class="text-slate-500">Fraz.:</span> <strong>${escapeHtml(p.frazionamento)}</strong></div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${st.badgeClass}">${escapeHtml(st.label)}</span>
+              </div>
+              ${effectiveRenewalISO ? `<div class="text-[11px] text-slate-600">Pross. rinnovo: <strong class="tabular-nums">${formatDateIT(effectiveRenewalISO)}</strong></div>` : ''}
+              ${garTxt ? `<div class="text-[11px] text-slate-600"><span class="text-slate-500">Garanzie:</span> ${escapeHtml(garTxt)}</div>` : ''}
+              <div class="flex flex-wrap items-center gap-1.5 pt-1 no-print">
+                ${mIncassaBtn}
+                <button type="button" data-edit="${escapeHtml(p.id)}" class="px-3 py-2 rounded-lg bg-slate-100 border border-slate-300 text-slate-900 text-xs font-semibold">Modifica</button>
+                ${mSuspendBtn}
+                ${mLostBtn}
+                <button type="button" data-del="${escapeHtml(p.id)}" class="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">Elimina</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
       tbody.innerHTML = filtered.map(p => {
         const matchDue = currentTab === 'expiring' ? getMatchingDueInRange(p, expFrom, expTo) : null;
         const displayDateISO = (currentTab === 'expiring' && matchDue) ? matchDue : p.data;
@@ -1834,6 +1906,96 @@
         }, 'Elimina', 'bg-red-600 hover:bg-red-500', btn);
       }
     });
+
+    // Collega gli stessi tocchi/clic anche alle schede smartphone
+    const mobileListEl = document.getElementById('policyMobileList');
+    if (mobileListEl) {
+      mobileListEl.addEventListener('click', e => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        if (btn.dataset.client) {
+          openClientModal(btn.dataset.client);
+        } else if (btn.dataset.collect) {
+          const p = policies.find(x => x.id === btn.dataset.collect);
+          if (!p) return;
+          const dueDate = btn.dataset.due || p.data;
+          const card = btn.closest('div.rounded-2xl');
+          const impInput = card ? card.querySelector('input[data-importo-id]') : null;
+          let newImporto = normalizeEuro(p.importo);
+          if (impInput) {
+            const newVal = parseFloat(impInput.value);
+            if (!isNaN(newVal) && newVal >= 0) newImporto = Math.round(newVal * 100) / 100;
+          }
+          showCollectPrompt(p, dueDate, newImporto, btn);
+        } else if (btn.dataset.edit) {
+          const p = policies.find(x => x.id === btn.dataset.edit);
+          if (!p) return;
+          document.getElementById('editId').value = p.id;
+          document.getElementById('fData').value = p.data || '';
+          document.getElementById('fFraz').value = p.frazionamento || 'annuale';
+          document.getElementById('fRinnovo').value = p.rinnovo || 'si';
+          document.getElementById('fCliente').value = p.cliente || '';
+          document.getElementById('fTipo').value = p.tipo || 'RCA';
+          document.getElementById('fTarga').value = p.targa || '';
+          document.getElementById('fImporto').value = p.importo ?? 0;
+          document.getElementById('fIncassata').value = p.incassata || 'no';
+          document.getElementById('fCompagnia').value = p.compagnia || '';
+          document.getElementById('fNote').value = p.note || '';
+          document.getElementById('fProssRinnovo').value = p.prossimoRinnovo || '';
+          const setG = new Set(p.garanzie || []);
+          document.querySelectorAll('.fGar').forEach(cb => cb.checked = setG.has(cb.value));
+          document.getElementById('formTitle').textContent = `Modifica Polizza — ${p.cliente}`;
+          document.getElementById('btnCancelEdit').classList.remove('hidden');
+          updateDatePreview();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (btn.dataset.suspend) {
+          const p = policies.find(x => x.id === btn.dataset.suspend);
+          if (p) showSuspendPrompt(p, btn, btn.dataset.due || '');
+        } else if (btn.dataset.cancelSuspend) {
+          const p = policies.find(x => x.id === btn.dataset.cancelSuspend);
+          if (!p) return;
+          p.sospesa = false;
+          p.sospesaDal = '';
+          p.sospesaFino = '';
+          if (p.incassata !== 'si') p.scadenzaLavorata = '';
+          saveStorage();
+          render();
+          showMessage(`Sospensione annullata per ${p.cliente}.`);
+        } else if (btn.dataset.resume) {
+          const p = policies.find(x => x.id === btn.dataset.resume);
+          if (p) showResumePrompt(p, btn);
+        } else if (btn.dataset.lost) {
+          const p = policies.find(x => x.id === btn.dataset.lost);
+          if (!p) return;
+          showConfirm(`Segnare come PERSA la polizza di ${p.cliente}?`, () => {
+            p.persa = true;
+            p.sospesa = false;
+            saveStorage();
+            render();
+            showMessage(`Polizza di ${p.cliente} spostata in Polizze Perse.`);
+          }, 'Segna Persa', 'bg-amber-600 hover:bg-amber-500', btn);
+        } else if (btn.dataset.recover) {
+          const p = policies.find(x => x.id === btn.dataset.recover);
+          if (!p) return;
+          const base = parseISO(p.data) || new Date();
+          p.data = formatISO(addMonths(base, 12));
+          p.persa = false;
+          p.incassata = 'no';
+          saveStorage();
+          render();
+          showMessage(`Polizza di ${p.cliente} recuperata al ${formatDateIT(p.data)} in Polizze Attive.`);
+        } else if (btn.dataset.del) {
+          const p = policies.find(x => x.id === btn.dataset.del);
+          if (!p) return;
+          showConfirm(`Eliminare definitivamente la polizza di ${p.cliente}?`, () => {
+            policies = policies.filter(x => x.id !== p.id);
+            saveStorage();
+            render();
+            showMessage(`Polizza di ${p.cliente} eliminata.`);
+          }, 'Elimina', 'bg-red-600 hover:bg-red-500', btn);
+        }
+      });
+    }
 
     // --- Salvataggi & Backup Modal ---
     const backupModal = document.getElementById('backupModal');
