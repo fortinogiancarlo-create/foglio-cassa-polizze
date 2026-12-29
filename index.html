@@ -1,0 +1,2247 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Foglio Cassa Polizze Assicurative</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .row-expired-warn { background-color: #fef3c7; }
+    .row-expired-critical { background-color: #fee2e2; }
+    .row-suspended { background-color: #dbeafe; }
+    .row-lost { background-color: #f1f5f9; color: #475569; }
+    .row-worked { background-color: #dcfce7; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+      .print-shadow-none { box-shadow: none !important; border: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white shadow-md no-print">
+    <div class="max-w-[1480px] mx-auto px-4 sm:px-6 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div>
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">Foglio Cassa Polizze Assicurative</h1>
+        <p class="text-xs sm:text-sm text-slate-300">Gestione scadenze, frazionamenti, sospensioni e incassi — alimentato da CSV Lista 2026</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnImport" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition border-2 border-transparent" title="Clicca o trascina qui il file CSV/JSON">Importa CSV/JSON</button>
+        <input id="fileImport" type="file" accept=".csv,.json,.txt" class="hidden" />
+        <button id="btnBackup" type="button" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition" title="Salva la situazione o apri un vecchio backup">Salvataggi / Backup</button>
+        <button id="btnStats" type="button" class="px-3.5 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-semibold transition">Statistiche</button>
+        <button id="btnPrint" type="button" class="px-3.5 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-sm font-semibold transition">Stampe</button>
+        <button id="btnClearAll" type="button" class="px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-semibold transition">Svuota Lista</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1480px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- In-page Notification / Confirm / Suspend Box -->
+    <div id="msgBox" class="hidden rounded-xl border p-4 shadow-sm no-print"></div>
+
+    <!-- Inline Row Action Popup -->
+    <div id="rowPopup" class="hidden fixed z-50 w-80 max-w-[92vw] rounded-xl border border-slate-300 bg-white shadow-2xl p-4 no-print"></div>
+
+    <!-- Print Modal -->
+    <div id="printModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 no-print">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-slate-900">Opzioni di Stampa</h3>
+          <button id="btnClosePrintModal" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">✕</button>
+        </div>
+        <div class="space-y-3">
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Elenco da stampare
+            <select id="printSection" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white">
+              <option value="active">Polizze Attive</option>
+              <option value="portfolio">Portafoglio (Attive + Sospese)</option>
+              <option value="expiring">Scadenze</option>
+              <option value="collected">Polizze Incassate</option>
+              <option value="lost">Polizze Perse</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Filtra per Cliente (opzionale)
+            <input id="printCliente" type="text" placeholder="Es. Rossi" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900" />
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Filtra per Compagnia (opzionale)
+            <input id="printCompagnia" type="text" placeholder="Es. SARA, HDI..." class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900" />
+          </label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+              Data dal
+              <input id="printFrom" type="date" class="px-2.5 py-2 rounded-lg border border-slate-300 text-sm text-slate-900" />
+            </label>
+            <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+              Data al
+              <input id="printTo" type="date" class="px-2.5 py-2 rounded-lg border border-slate-300 text-sm text-slate-900" />
+            </label>
+          </div>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+          <button id="btnCancelPrint" type="button" class="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold">Annulla</button>
+          <button id="btnConfirmPrint" type="button" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold">Stampa</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Backup / Save Modal -->
+    <div id="backupModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 no-print">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-slate-900">Salvataggi &amp; Backup</h3>
+          <button id="btnCloseBackupModal" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">✕</button>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Salva un file di backup (<code>.json</code>) nella stessa cartella da cui apri il programma oppure ripristina un salvataggio precedente.
+        </p>
+        <div class="space-y-2.5">
+          <button id="btnSaveBackupFile" type="button" class="w-full px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold transition flex items-center justify-between">
+            <span>Salva situazione attuale</span>
+            <span class="text-xs font-normal opacity-90">.json</span>
+          </button>
+          <button id="btnExportExcel" type="button" class="w-full px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold transition flex items-center justify-between">
+            <span>Esporta lista in Excel</span>
+            <span class="text-xs font-normal opacity-90">.xls con filtri</span>
+          </button>
+          <button id="btnLoadBackupFile" type="button" class="w-full px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-sm font-bold transition flex items-center justify-between">
+            <span>Apri vecchio backup</span>
+            <span class="text-xs font-normal text-slate-600">Sfoglia...</span>
+          </button>
+          <input id="fileBackupLoad" type="file" accept=".json" class="hidden" />
+        </div>
+        <div id="backupLastInfo" class="text-[11px] text-slate-500 pt-2 border-t border-slate-200"></div>
+      </div>
+    </div>
+
+    <!-- Client Card Modal -->
+    <div id="clientModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 no-print">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+          <div>
+            <h3 id="cmName" class="text-lg font-extrabold tracking-tight">Scheda Cliente</h3>
+            <p id="cmSummary" class="text-xs text-slate-300 mt-0.5"></p>
+          </div>
+          <button id="btnCloseClientModal" type="button" class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold">✕</button>
+        </div>
+        <div class="p-5 overflow-y-auto space-y-4">
+          <div id="cmPolicies" class="space-y-2.5"></div>
+          <div class="pt-3 border-t border-slate-200 space-y-2">
+            <label for="cmNotes" class="block text-xs font-bold text-slate-700 uppercase tracking-wide">Note Cliente</label>
+            <textarea id="cmNotes" rows="3" placeholder="Scrivi qui appunti, preferenze di contatto, accordi..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"></textarea>
+            <div class="flex items-center justify-between gap-2">
+              <span id="cmNotesStatus" class="text-[11px] text-emerald-700 font-semibold"></span>
+              <button id="btnSaveClientNotes" type="button" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">Salva Note</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Statistics Modal -->
+    <div id="statsModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 no-print">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div class="px-5 py-4 bg-violet-700 text-white flex items-center justify-between gap-3">
+          <div>
+            <h3 class="text-lg font-extrabold tracking-tight">Statistiche Portafoglio</h3>
+            <p class="text-xs text-violet-100 mt-0.5">Analisi interattiva calcolata sui dati caricati</p>
+          </div>
+          <button id="btnCloseStatsModal" type="button" class="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold">✕</button>
+        </div>
+        <div class="p-5 overflow-y-auto space-y-4">
+          <div class="flex flex-wrap items-end gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+              Tipo di Statistica
+              <select id="statsType" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white">
+                <option value="tessereAci">Tessere ACI (solo rinnovi)</option>
+                <option value="mesePerMese">Polizze Mese per mese</option>
+                <option value="listaClienti">Lista Clienti</option>
+                <option value="clientiPerCompagnia">Clienti per Compagnia</option>
+                <option value="polizzePerse">Lista Polizze Perse</option>
+                <option value="polizzeSospese">Lista Polizze Sospese</option>
+                <option value="portafoglio">Portafoglio (Attive + Sospese)</option>
+              </select>
+            </label>
+            <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+              Ambito Dati
+              <select id="statsScope" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white">
+                <option value="active">Solo Polizze Attive</option>
+                <option value="portfolio">Portafoglio (Attive + Sospese)</option>
+                <option value="all">Tutte (incluse Perse)</option>
+              </select>
+            </label>
+          </div>
+          <div id="statsKpis" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+          <div id="statsContent" class="space-y-2.5"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <section id="kpiGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"></section>
+
+    <!-- Policy Entry / Edit Form -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 no-print">
+      <div class="flex items-center justify-between mb-3">
+        <h2 id="formTitle" class="text-base font-bold text-slate-900">Inserisci Nuova Polizza</h2>
+        <button id="btnCancelEdit" type="button" class="hidden px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Annulla modifica</button>
+      </div>
+
+      <form id="policyForm" class="space-y-4">
+        <input type="hidden" id="editId" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Data Scadenza / Decorrenza
+            <input id="fData" type="date" required class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Frazionamento
+            <select id="fFraz" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-slate-900">
+              <option value="annuale">Annuale</option>
+              <option value="semestrale">Semestrale</option>
+              <option value="quadrimestrale">Quadrimestrale</option>
+              <option value="trimestrale">Trimestrale</option>
+              <option value="mensile">Mensile</option>
+              <option value="temporaneo">Temporaneo</option>
+              <option value="unico">Unico / Anticipato</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Rinnovo
+            <select id="fRinnovo" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-slate-900">
+              <option value="si">Si</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Cliente
+            <input id="fCliente" type="text" required placeholder="Cognome Nome" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Tipo
+            <select id="fTipo" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-slate-900">
+              <option value="RCA">RCA</option>
+              <option value="Rami">Rami</option>
+              <option value="ACI">ACI</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Targa
+            <input id="fTarga" type="text" placeholder="AB 123 CD" class="px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono text-slate-900 uppercase focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Importo (€)
+            <div class="flex gap-1.5">
+              <input id="fImporto" type="number" step="0.01" min="0" required placeholder="0.00" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900" />
+              <button id="btnAddAci" type="button" class="px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-white text-xs font-bold whitespace-nowrap transition" title="Seleziona o deseleziona la garanzia Tessera ACI">+ ACI €63</button>
+            </div>
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Incassata
+            <select id="fIncassata" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-slate-900">
+              <option value="si">Si</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Compagnia
+            <input id="fCompagnia" type="text" placeholder="SARA, HDI, AXA..." class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Note / Prossima q.
+            <input id="fNote" type="text" placeholder="Opzionale" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Pross. Rinn. (modificabile)
+            <input id="fProssRinnovo" type="date" class="px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          </label>
+        </div>
+
+        <div class="pt-2 border-t border-dashed border-slate-200 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span class="text-xs font-bold text-slate-600">Garanzie:</span>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer"><input type="checkbox" class="fGar rounded border-slate-300" value="Inc/Fur" /> Inc/Fur</label>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer"><input type="checkbox" class="fGar rounded border-slate-300" value="ESP" /> ESP</label>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer"><input type="checkbox" class="fGar rounded border-slate-300" value="ATM" /> ATM</label>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer"><input type="checkbox" class="fGar rounded border-slate-300" value="Cristalli" /> Cristalli</label>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer"><input type="checkbox" class="fGar rounded border-slate-300" value="Assistenza" /> Assistenza</label>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer"><input type="checkbox" class="fGar rounded border-slate-300" value="infortuni" /> Infortuni</label>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer"><input type="checkbox" class="fGar rounded border-slate-300" value="Kasko" /> Kasko</label>
+          <label class="inline-flex items-center gap-1.5 text-sm text-slate-700 cursor-pointer"><input type="checkbox" class="fGar rounded border-slate-300" value="Tessera" /> Tessera</label>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="submit" class="px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold transition">Salva Polizza</button>
+          <button id="btnResetForm" type="button" class="px-4 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition">Pulisci</button>
+          <span id="datePreview" class="text-xs text-slate-500 font-medium"></span>
+        </div>
+      </form>
+    </section>
+
+    <!-- Table Section -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 print-shadow-none space-y-4">
+      <!-- Print-only Header -->
+      <div id="printHeader" class="hidden print:block border-b-2 border-slate-800 pb-3 mb-3">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <h2 id="printHeaderTitle" class="text-lg font-extrabold text-slate-900">Elenco Polizze</h2>
+            <p id="printHeaderFilters" class="text-xs text-slate-600 mt-0.5"></p>
+          </div>
+          <div class="text-right text-xs text-slate-600">
+            <div id="printHeaderDate" class="font-semibold"></div>
+            <div class="mt-1 flex items-center justify-end gap-3 text-slate-900 font-bold">
+              <span id="printHeaderCount">Polizze: 0</span>
+              <span id="printHeaderTotal">Totale: € 0,00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="flex flex-wrap items-center justify-between gap-3 no-print">
+        <div class="inline-flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-xl">
+          <button id="tabActive" type="button" class="px-4 py-1.5 rounded-lg text-sm font-semibold bg-slate-900 text-white">Polizze Attive</button>
+          <button id="tabExpiring" type="button" class="px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-600 flex items-center gap-2">
+            Scadenze
+            <span id="badgeExpiring" class="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800">0</span>
+          </button>
+          <button id="tabLost" type="button" class="px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-600 flex items-center gap-2">
+            Polizze Perse
+            <span id="badgeLost" class="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 text-slate-700">0</span>
+          </button>
+          <button id="tabSuspended" type="button" class="px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-600 flex items-center gap-2">
+            Polizze Sospese
+            <span id="badgeSuspended" class="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800">0</span>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+          <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">In corso</span>
+          <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Scaduta ≤ 15g</span>
+          <span class="px-2 py-0.5 rounded-full bg-red-100 text-red-800">Scaduta &gt; 15g</span>
+          <span class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">Sospesa</span>
+        </div>
+      </div>
+
+      <!-- Expiring Date Range Bar -->
+      <div id="expiringFilterBar" class="hidden flex-wrap items-end gap-3 bg-indigo-50 border border-indigo-200 rounded-xl p-3 no-print">
+        <label class="flex flex-col gap-1 text-xs font-bold text-indigo-900">
+          Scadenza dal
+          <input id="expFrom" type="date" class="px-2.5 py-1.5 rounded-lg border border-indigo-300 text-sm bg-white text-slate-900" />
+        </label>
+        <label class="flex flex-col gap-1 text-xs font-bold text-indigo-900">
+          Scadenza al
+          <input id="expTo" type="date" class="px-2.5 py-1.5 rounded-lg border border-indigo-300 text-sm bg-white text-slate-900" />
+        </label>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-range="today" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-900 text-xs font-semibold">Oggi</button>
+          <button type="button" data-range="7d" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-900 text-xs font-semibold">Pross. 7 gg</button>
+          <button type="button" data-range="30d" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-900 text-xs font-semibold">Pross. 30 gg</button>
+          <button type="button" data-range="thisMonth" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-900 text-xs font-semibold">Mese corrente</button>
+          <button type="button" data-range="nextMonth" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-900 text-xs font-semibold">Mese prossimo</button>
+        </div>
+      </div>
+
+      <!-- Search & Filter Toolbar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 no-print">
+        <div class="flex flex-wrap items-center gap-2">
+          <input id="searchCliente" type="search" placeholder="Cerca Cliente..." class="px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          <input id="searchTarga" type="search" placeholder="Cerca Targa..." class="px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          <input id="searchCompagnia" type="search" placeholder="Cerca Compagnia..." class="px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          <select id="filterStatus" class="px-3 py-1.5 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-900">
+            <option value="all">Tutti gli stati</option>
+            <option value="expired">Solo scadute (≤ 15g o &gt; 15g)</option>
+            <option value="severe">Scadute &gt; 15 giorni</option>
+            <option value="unpaid">Non incassate</option>
+            <option value="suspended">Sospese</option>
+          </select>
+        </div>
+        <div id="resultCount" class="text-xs font-semibold text-slate-500"></div>
+      </div>
+
+      <!-- Data Table -->
+      <div class="w-full rounded-xl border border-slate-200 overflow-hidden">
+        <table class="w-full table-auto text-left border-collapse text-xs">
+          <thead class="bg-slate-50 text-slate-600 text-[10px] uppercase tracking-wide border-b border-slate-200">
+            <tr>
+              <th data-col="select" class="py-2 px-1.5 text-center w-7 hidden no-print">
+                <input id="chkSelectAll" type="checkbox" class="rounded border-slate-300 cursor-pointer" title="Seleziona / deseleziona tutte le righe visibili" />
+              </th>
+              <th id="thSortData" class="py-2 px-1.5 cursor-pointer select-none hover:bg-slate-200 transition" title="Clicca per ordinare per data crescente o decrescente">Data <span id="sortDataIcon">↑</span></th>
+              <th class="py-2 px-1.5">Fraz.</th>
+              <th class="py-2 px-1.5">Rinn.</th>
+              <th class="py-2 px-1.5">Cliente</th>
+              <th class="py-2 px-1.5">Tipo</th>
+              <th class="py-2 px-1.5 min-w-[96px] whitespace-nowrap">Targa</th>
+              <th class="py-2 px-1.5">Garanzie</th>
+              <th class="py-2 px-1.5 text-right">Importo</th>
+              <th data-col="paid" class="py-2 px-1.5">
+                <div class="flex flex-col items-start gap-1">
+                  <span>Inc.</span>
+                  <div id="bulkPaidBtns" class="hidden no-print inline-flex gap-1">
+                    <button id="btnBulkPaidYes" type="button" class="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] font-bold normal-case transition" title="Segna come incassate (SI) solo le righe selezionate">SI</button>
+                    <button id="btnBulkPaidNo" type="button" class="px-1.5 py-0.5 rounded bg-slate-500 hover:bg-slate-400 text-white text-[9px] font-bold normal-case transition" title="Segna come non incassate (NO) solo le righe selezionate">NO</button>
+                  </div>
+                </div>
+              </th>
+              <th class="py-2 px-1.5">Comp.</th>
+              <th data-col="collectedDate" class="py-2 px-1.5 hidden">Data Incasso</th>
+              <th data-col="suspendFrom" class="py-2 px-1.5 hidden">Data Sosp.</th>
+              <th data-col="suspendTo" class="py-2 px-1.5 hidden">Data Riatt.</th>
+              <th class="py-2 px-1.5">Pross. Scad.</th>
+              <th class="py-2 px-1.5">Pross. Rinn.</th>
+              <th data-col="status" class="py-2 px-1.5">Stato</th>
+              <th class="py-2 px-1.5 text-right no-print">Azioni</th>
+            </tr>
+          </thead>
+          <tbody id="policyTbody" class="divide-y divide-slate-200 text-[11px] leading-tight"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'foglio_cassa_polizze_v2_csv2026';
+    const CLIENT_NOTES_KEY = 'foglio_cassa_client_notes_v1';
+    const ACI_FEE = 63;
+
+    let policies = [];
+    let clientNotes = {};
+    let currentClientKey = '';
+    let currentTab = 'active'; // 'active' | 'expiring' | 'lost' | 'suspended'
+    let sortDir = 'asc'; // 'asc' | 'desc'
+    const selectedIds = new Set();
+
+    function parseISO(iso) {
+      if (!iso || typeof iso !== 'string') return null;
+      const m = iso.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return null;
+      const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      return isNaN(dt.getTime()) ? null : dt;
+    }
+
+    function formatISO(dt) {
+      if (!dt || isNaN(dt.getTime())) return '';
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function formatDateIT(iso) {
+      const dt = parseISO(iso);
+      if (!dt) return '—';
+      const d = String(dt.getDate()).padStart(2, '0');
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      return `${d}/${m}/${dt.getFullYear()}`;
+    }
+
+    function formatEUR(val) {
+      return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(Number(val) || 0);
+    }
+
+    function addMonths(dt, months) {
+      return new Date(dt.getFullYear(), dt.getMonth() + months, dt.getDate());
+    }
+
+    function defaultSuspendEndISO() {
+      const now = new Date();
+      return formatISO(addMonths(new Date(now.getFullYear(), now.getMonth(), now.getDate()), 10));
+    }
+
+    function todayISO() {
+      const now = new Date();
+      return formatISO(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+    }
+
+    function showCollectPrompt(p, dueDate, newImporto, anchorEl) {
+      const pop = document.getElementById('rowPopup');
+      const rect = anchorEl.getBoundingClientRect();
+      pop.innerHTML = `<div class="space-y-3">
+        <div class="text-xs font-bold text-emerald-950">Incassa polizza — ${escapeHtml(p.cliente)}</div>
+        <div class="text-[11px] text-slate-600">Importo: <strong>${formatEUR(newImporto)}</strong></div>
+        <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+          Data di incasso (modificabile):
+          <input id="rpCollectDateInput" type="date" value="${todayISO()}" class="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-sm text-slate-900" />
+        </label>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" id="rpColCancel" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-semibold">Annulla</button>
+          <button type="button" id="rpColOk" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Conferma Incasso</button>
+        </div>
+      </div>`;
+      pop.classList.remove('hidden');
+      const top = Math.min(window.innerHeight - pop.offsetHeight - 12, Math.max(12, rect.bottom + 6));
+      const left = Math.min(window.innerWidth - pop.offsetWidth - 12, Math.max(12, rect.right - pop.offsetWidth));
+      pop.style.top = `${top}px`;
+      pop.style.left = `${left}px`;
+      document.getElementById('rpColCancel').onclick = () => pop.classList.add('hidden');
+      document.getElementById('rpColOk').onclick = () => {
+        const incDate = document.getElementById('rpCollectDateInput').value;
+        if (!incDate) {
+          showMessage('Inserisci una data di incasso valida.', 'error');
+          return;
+        }
+        p.importo = newImporto;
+        p.data = dueDate;
+        p.scadenzaLavorata = dueDate;
+        p.dataIncasso = incDate;
+        p.incassata = 'si';
+        p.persa = false;
+        p.sospesa = false;
+        p.sospesaFino = '';
+        saveStorage();
+        pop.classList.add('hidden');
+        render();
+        showMessage(`Polizza di ${p.cliente} incassata il ${formatDateIT(incDate)} (${formatEUR(p.importo)}) ed evidenziata come lavorata.`);
+      };
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function calcSchedule(isoDate, fraz, rinnovo) {
+      const base = parseISO(isoDate);
+      if (!base || fraz === 'temporaneo' || fraz === 'unico') {
+        return { noSchedule: true, installments: [], nextDue: null, nextRenewal: null };
+      }
+      const stepMap = { annuale: 12, semestrale: 6, quadrimestrale: 4, trimestrale: 3, mensile: 1 };
+      const step = stepMap[fraz] || 12;
+      const installments = [];
+      for (let m = step; m < 12; m += step) {
+        installments.push(addMonths(base, m));
+      }
+      const nextDue = installments.length > 0 ? installments[0] : addMonths(base, 12);
+      const isNoRinnovo = String(rinnovo || '').trim().toLowerCase() === 'no';
+      let nextRenewal = null;
+      if (fraz === 'annuale') {
+        nextRenewal = nextDue;
+      } else if (fraz === 'semestrale') {
+        nextRenewal = isNoRinnovo ? nextDue : addMonths(base, 12);
+      } else if (['quadrimestrale', 'trimestrale', 'mensile'].includes(fraz) && !isNoRinnovo) {
+        nextRenewal = addMonths(base, 12);
+      }
+      return { noSchedule: false, installments, nextDue, nextRenewal };
+    }
+
+    function propagateRenewalDatesForSameTarga() {
+      const renewalByTarga = {};
+      // Raccoglie la data di rinnovo dalle righe che hanno rinn. = "si" o un prossimoRinnovo già impostato
+      policies.forEach(p => {
+        if (p.persa) return;
+        const t = String(p.targa || '').trim().toUpperCase();
+        if (!t || t === '—' || t === '?') return;
+        const isRinnovoSi = String(p.rinnovo || '').trim().toLowerCase() === 'si';
+        if (isRinnovoSi && ['trimestrale', 'quadrimestrale', 'mensile', 'semestrale', 'annuale'].includes(p.frazionamento)) {
+          const sc = calcSchedule(p.data, p.frazionamento, p.rinnovo);
+          const renISO = p.prossimoRinnovo || (sc.nextRenewal ? formatISO(sc.nextRenewal) : '');
+          if (renISO) {
+            if (!renewalByTarga[t] || renISO > renewalByTarga[t]) {
+              renewalByTarga[t] = renISO;
+            }
+          }
+        } else if (p.prossimoRinnovo) {
+          if (!renewalByTarga[t]) renewalByTarga[t] = p.prossimoRinnovo;
+        }
+      });
+      // Propaga la data di rinnovo a tutte le altre righe attive con la stessa targa
+      policies.forEach(p => {
+        if (p.persa) return;
+        const t = String(p.targa || '').trim().toUpperCase();
+        if (t && renewalByTarga[t]) {
+          p.prossimoRinnovo = renewalByTarga[t];
+        }
+      });
+    }
+
+    function getDueDatesISO(p) {
+      if (p.sospesa) {
+        const d = [];
+        if (p.scadenzaLavorata) d.push(p.scadenzaLavorata);
+        if (p.sospesaFino) d.push(p.sospesaFino);
+        return d.length > 0 ? d : (p.data ? [p.data] : []);
+      }
+      if (!p.data) return [];
+      const fraz = String(p.frazionamento || '').toLowerCase();
+      if (fraz === 'temporaneo' || fraz === 'unico') {
+        return [p.data];
+      }
+      // Per annuale e frazionamenti infra-annuali (semestrale, quadrimestrale, trimestrale, mensile)
+      // includiamo la data stessa della polizza (p.data), la prossima rata e il rinnovo (+1 anno).
+      const sc = calcSchedule(p.data, fraz, p.rinnovo);
+      const dates = [];
+      if (p.data) dates.push(p.data);
+      if (p.incassata === 'si' && p.scadenzaLavorata && !dates.includes(p.scadenzaLavorata)) dates.push(p.scadenzaLavorata);
+      if (sc.nextDue) {
+        const nd = formatISO(sc.nextDue);
+        if (!dates.includes(nd)) dates.push(nd);
+      }
+      const renISO = p.prossimoRinnovo || (sc.nextRenewal ? formatISO(sc.nextRenewal) : '');
+      if (renISO && !dates.includes(renISO)) dates.push(renISO);
+      return dates.length > 0 ? dates : [p.data];
+    }
+
+    function getMatchingDueInRange(p, fromISO, toISO) {
+      const dates = getDueDatesISO(p).filter(Boolean).sort();
+      return dates.find(d => (!fromISO || d >= fromISO) && (!toISO || d <= toISO)) || null;
+    }
+
+    function loadStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) {
+            policies = arr.map(p => ({ ...p, importo: normalizeEuro(p.importo) }));
+          }
+        }
+      } catch (e) {
+        policies = [];
+      }
+      try {
+        const rawNotes = localStorage.getItem(CLIENT_NOTES_KEY);
+        if (rawNotes) {
+          const obj = JSON.parse(rawNotes);
+          if (obj && typeof obj === 'object') clientNotes = obj;
+        }
+      } catch (e) {
+        clientNotes = {};
+      }
+    }
+
+    function saveStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(policies));
+        localStorage.setItem(CLIENT_NOTES_KEY, JSON.stringify(clientNotes));
+      } catch (e) {}
+    }
+
+    function openClientModal(clientName) {
+      const name = String(clientName || '').trim();
+      if (!name) return;
+      currentClientKey = name.toLowerCase();
+      const list = policies
+        .filter(p => String(p.cliente || '').trim().toLowerCase() === currentClientKey)
+        .sort((a, b) => (a.data || '').localeCompare(b.data || ''));
+
+      document.getElementById('cmName').textContent = name;
+      const totActive = list.filter(p => !p.persa).reduce((s, p) => s + normalizeEuro(p.importo), 0);
+      document.getElementById('cmSummary').textContent = `${list.length} polizze/rate registrate • Totale attive: ${formatEUR(totActive)}`;
+
+      const container = document.getElementById('cmPolicies');
+      if (list.length === 0) {
+        container.innerHTML = '<div class="text-xs text-slate-500">Nessuna polizza trovata per questo cliente.</div>';
+      } else {
+        container.innerHTML = list.map(p => {
+          const st = getStatusInfo(p);
+          const sc = calcSchedule(p.data, p.frazionamento, p.rinnovo);
+          const nextDue = sc.nextDue ? formatDateIT(formatISO(sc.nextDue)) : '—';
+          const nextRen = p.prossimoRinnovo ? formatDateIT(p.prossimoRinnovo) : (sc.nextRenewal ? formatDateIT(formatISO(sc.nextRenewal)) : '—');
+          const garTxt = Array.isArray(p.garanzie) && p.garanzie.length ? p.garanzie.join(', ') : '—';
+          const payInfo = p.dataIncasso
+            ? `<span class="text-emerald-700 font-semibold">${formatDateIT(p.dataIncasso)}</span>`
+            : (p.incassata === 'si' ? '<span class="text-emerald-700 font-semibold">Incassata (data n.d.)</span>' : '<span class="text-slate-500">Non ancora incassata</span>');
+          return `
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[10px] font-bold">${escapeHtml(p.tipo || 'RCA')}</span>
+                  <span class="font-mono text-xs font-bold text-slate-900">${escapeHtml(p.targa || 'Senza targa')}</span>
+                  <span class="text-xs text-slate-600">${escapeHtml(p.compagnia || '—')}</span>
+                  <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold ${st.badgeClass}">${escapeHtml(st.label)}</span>
+                </div>
+                <div class="text-sm font-extrabold text-slate-900 tabular-nums">${formatEUR(normalizeEuro(p.importo))}</div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-slate-700 pt-1">
+                <div><span class="text-slate-500">Fraz.:</span> <span class="capitalize font-semibold">${escapeHtml(p.frazionamento)}</span></div>
+                <div><span class="text-slate-500">Scadenza:</span> <span class="font-semibold tabular-nums">${formatDateIT(p.data)}</span></div>
+                <div><span class="text-slate-500">Pross. Scad.:</span> <span class="font-semibold tabular-nums">${nextDue}</span></div>
+                <div><span class="text-slate-500">Pross. Rinn.:</span> <span class="font-semibold tabular-nums">${nextRen}</span></div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1 border-t border-slate-200">
+                <div><span class="text-slate-500">Pagamento:</span> ${payInfo}</div>
+                <div class="text-slate-600"><span class="text-slate-500">Garanzie:</span> ${escapeHtml(garTxt)}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('cmNotes').value = clientNotes[currentClientKey] || '';
+      document.getElementById('cmNotesStatus').textContent = '';
+      document.getElementById('clientModal').classList.remove('hidden');
+    }
+    function getStatusInfo(p, refISO = null, forceActiveOk = false) {
+      if (p.persa) return { code: 'lost', label: 'Persa', rowClass: 'row-lost', badgeClass: 'bg-slate-200 text-slate-700' };
+      if (p.sospesa) return { code: 'suspended', label: `Sospesa (${formatDateIT(p.sospesaFino)})`, rowClass: 'row-suspended', badgeClass: 'bg-blue-100 text-blue-800' };
+      if (forceActiveOk) return { code: 'ok', label: 'In corso', rowClass: '', badgeClass: 'bg-emerald-100 text-emerald-800' };
+      if (refISO && p.incassata === 'si' && p.dataIncasso && p.scadenzaLavorata === refISO) {
+        return { code: 'worked', label: `Incassata (${formatDateIT(p.dataIncasso)})`, rowClass: 'row-worked', badgeClass: 'bg-emerald-200 text-emerald-900' };
+      }
+      const targetISO = refISO || p.data;
+      const dt = parseISO(targetISO);
+      if (!dt) return { code: 'ok', label: 'OK', rowClass: '', badgeClass: 'bg-emerald-100 text-emerald-800' };
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const diff = Math.floor((today - dt) / 86400000);
+      if (diff > 15) return { code: 'severe', label: `Scaduta (${diff}g)`, rowClass: 'row-expired-critical', badgeClass: 'bg-red-100 text-red-800' };
+      if (diff >= 0) return { code: 'expired', label: `Scaduta (${diff}g)`, rowClass: 'row-expired-warn', badgeClass: 'bg-amber-100 text-amber-800' };
+      return { code: 'ok', label: 'In corso', rowClass: '', badgeClass: 'bg-emerald-100 text-emerald-800' };
+    }
+
+    function showMessage(text, type = 'success') {
+      const box = document.getElementById('msgBox');
+      box.className = type === 'error'
+        ? 'rounded-xl border border-red-300 bg-red-50 text-red-900 p-4 shadow-sm text-sm font-semibold no-print'
+        : 'rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 p-4 shadow-sm text-sm font-semibold no-print';
+      box.textContent = text;
+      box.classList.remove('hidden');
+      clearTimeout(box._t);
+      box._t = setTimeout(() => box.classList.add('hidden'), 4500);
+    }
+
+    function showConfirm(text, onConfirm, confirmLabel = 'Conferma', btnColor = 'bg-red-600 hover:bg-red-500', anchorEl = null) {
+      if (anchorEl) {
+        const pop = document.getElementById('rowPopup');
+        const rect = anchorEl.getBoundingClientRect();
+        pop.innerHTML = `<div class="space-y-3">
+          <div class="text-xs font-bold text-slate-900 leading-snug">${escapeHtml(text)}</div>
+          <div class="flex items-center justify-end gap-2">
+            <button type="button" id="rpCancel" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-semibold">Annulla</button>
+            <button type="button" id="rpOk" class="px-3 py-1.5 rounded-lg text-white text-xs font-bold ${btnColor}">${escapeHtml(confirmLabel)}</button>
+          </div>
+        </div>`;
+        pop.classList.remove('hidden');
+        const top = Math.min(window.innerHeight - pop.offsetHeight - 12, Math.max(12, rect.bottom + 6));
+        const left = Math.min(window.innerWidth - pop.offsetWidth - 12, Math.max(12, rect.right - pop.offsetWidth));
+        pop.style.top = `${top}px`;
+        pop.style.left = `${left}px`;
+        document.getElementById('rpCancel').onclick = () => pop.classList.add('hidden');
+        document.getElementById('rpOk').onclick = () => {
+          pop.classList.add('hidden');
+          onConfirm();
+        };
+        return;
+      }
+      const box = document.getElementById('msgBox');
+      box.className = 'rounded-xl border border-amber-300 bg-amber-50 text-amber-950 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 no-print';
+      box.innerHTML = `<span class="text-sm font-semibold">${escapeHtml(text)}</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="cfCancel" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">Annulla</button>
+          <button type="button" id="cfOk" class="px-3 py-1.5 rounded-lg text-white text-xs font-bold ${btnColor}">${escapeHtml(confirmLabel)}</button>
+        </div>`;
+      box.classList.remove('hidden');
+      document.getElementById('cfCancel').onclick = () => box.classList.add('hidden');
+      document.getElementById('cfOk').onclick = () => {
+        box.classList.add('hidden');
+        onConfirm();
+      };
+    }
+
+    function showSuspendPrompt(p, anchorEl = null, dueDate = '') {
+      const defStart = p.sospesaDal || todayISO();
+      const defDate = p.sospesaFino || defaultSuspendEndISO();
+      if (anchorEl) {
+        const pop = document.getElementById('rowPopup');
+        const rect = anchorEl.getBoundingClientRect();
+        pop.innerHTML = `<div class="space-y-3">
+          <div class="text-xs font-bold text-blue-950">Sospendi polizza — ${escapeHtml(p.cliente)}</div>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Data sospensione:
+            <input id="rpSuspendStartInput" type="date" value="${escapeHtml(defStart)}" class="px-2.5 py-1.5 rounded-lg border border-blue-300 bg-white text-sm text-slate-900" />
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+            Fine sospensione (default 10 mesi):
+            <input id="rpSuspendEndInput" type="date" value="${escapeHtml(defDate)}" class="px-2.5 py-1.5 rounded-lg border border-blue-300 bg-white text-sm text-slate-900" />
+          </label>
+          <div class="flex items-center justify-end gap-2">
+            <button type="button" id="rpSpCancel" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-semibold">Annulla</button>
+            <button type="button" id="rpSpOk" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">Conferma</button>
+          </div>
+        </div>`;
+        pop.classList.remove('hidden');
+        const top = Math.min(window.innerHeight - pop.offsetHeight - 12, Math.max(12, rect.bottom + 6));
+        const left = Math.min(window.innerWidth - pop.offsetWidth - 12, Math.max(12, rect.right - pop.offsetWidth));
+        pop.style.top = `${top}px`;
+        pop.style.left = `${left}px`;
+        document.getElementById('rpSpCancel').onclick = () => pop.classList.add('hidden');
+        document.getElementById('rpSpOk').onclick = () => {
+          const startDate = document.getElementById('rpSuspendStartInput').value || todayISO();
+          const endDate = document.getElementById('rpSuspendEndInput').value;
+          if (!endDate) {
+            showMessage('Inserisci una data di fine sospensione valida.', 'error');
+            return;
+          }
+          p.sospesa = true;
+          p.sospesaDal = startDate;
+          p.sospesaFino = endDate;
+          if (dueDate) p.scadenzaLavorata = dueDate;
+          saveStorage();
+          pop.classList.add('hidden');
+          render();
+          showMessage(`Polizza di ${p.cliente} sospesa dal ${formatDateIT(startDate)} al ${formatDateIT(endDate)}.`);
+        };
+        return;
+      }
+      const box = document.getElementById('msgBox');
+      box.className = 'rounded-xl border border-blue-300 bg-blue-50 text-blue-950 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3 no-print';
+      box.innerHTML = `
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="text-sm font-bold">Sospendi polizza di ${escapeHtml(p.cliente)}</span>
+          <label class="inline-flex items-center gap-2 text-xs font-semibold">
+            Data sospensione:
+            <input id="suspendStartInput" type="date" value="${escapeHtml(defStart)}" class="px-2.5 py-1.5 rounded-lg border border-blue-300 bg-white text-sm text-slate-900" />
+          </label>
+          <label class="inline-flex items-center gap-2 text-xs font-semibold">
+            Fine sospensione (default 10 mesi):
+            <input id="suspendEndInput" type="date" value="${escapeHtml(defDate)}" class="px-2.5 py-1.5 rounded-lg border border-blue-300 bg-white text-sm text-slate-900" />
+          </label>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" id="spCancel" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold">Annulla</button>
+          <button type="button" id="spOk" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">Conferma Sospensione</button>
+        </div>`;
+      box.classList.remove('hidden');
+      document.getElementById('spCancel').onclick = () => box.classList.add('hidden');
+      document.getElementById('spOk').onclick = () => {
+        const startDate = document.getElementById('suspendStartInput').value || todayISO();
+        const endDate = document.getElementById('suspendEndInput').value;
+        if (!endDate) {
+          showMessage('Inserisci una data di fine sospensione valida.', 'error');
+          return;
+        }
+        p.sospesa = true;
+        p.sospesaDal = startDate;
+        p.sospesaFino = endDate;
+        if (dueDate) p.scadenzaLavorata = dueDate;
+        saveStorage();
+        box.classList.add('hidden');
+        render();
+        showMessage(`Polizza di ${p.cliente} sospesa dal ${formatDateIT(startDate)} al ${formatDateIT(endDate)}.`);
+      };
+    }
+
+    function resumePolicyWithShift(p, resumeDateISO = '') {
+      const dtStart = parseISO(p.sospesaDal);
+      const dtEnd = parseISO(resumeDateISO) || parseISO(p.sospesaFino) || parseISO(todayISO());
+      const dtData = parseISO(p.data);
+      let shiftedDays = 0;
+      if (dtStart && dtEnd && dtData && dtEnd >= dtStart) {
+        shiftedDays = Math.round((dtEnd - dtStart) / 86400000);
+        if (shiftedDays > 0) {
+          const newDue = new Date(dtData.getFullYear(), dtData.getMonth(), dtData.getDate() + shiftedDays);
+          p.data = formatISO(newDue);
+          const sc = calcSchedule(p.data, p.frazionamento, p.rinnovo);
+          p.prossimoRinnovo = sc.nextRenewal ? formatISO(sc.nextRenewal) : p.data;
+        }
+      }
+      p.sospesa = false;
+      p.sospesaDal = '';
+      p.sospesaFino = '';
+      propagateRenewalDatesForSameTarga();
+      saveStorage();
+      render();
+      if (shiftedDays > 0) {
+        showMessage(`Polizza di ${p.cliente} riattivata al ${formatDateIT(formatISO(dtEnd))} (+${shiftedDays} giorni di sospensione). Nuova scadenza: ${formatDateIT(p.data)}.`);
+      } else {
+        showMessage(`Polizza di ${p.cliente} riattivata.`);
+      }
+    }
+
+    function showResumePrompt(p, anchorEl) {
+      const pop = document.getElementById('rowPopup');
+      const rect = anchorEl.getBoundingClientRect();
+      pop.innerHTML = `<div class="space-y-3">
+        <div class="text-xs font-bold text-emerald-950">Riattiva polizza — ${escapeHtml(p.cliente)}</div>
+        <div class="text-[11px] text-slate-600">Sospesa dal: <strong>${p.sospesaDal ? formatDateIT(p.sospesaDal) : '—'}</strong></div>
+        <label class="flex flex-col gap-1 text-xs font-semibold text-slate-600">
+          Data di riattivazione (modificabile):
+          <input id="rpResumeDateInput" type="date" value="${todayISO()}" class="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-sm text-slate-900" />
+        </label>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" id="rpResCancel" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-semibold">Annulla</button>
+          <button type="button" id="rpResOk" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Conferma Riattivazione</button>
+        </div>
+      </div>`;
+      pop.classList.remove('hidden');
+      const top = Math.min(window.innerHeight - pop.offsetHeight - 12, Math.max(12, rect.bottom + 6));
+      const left = Math.min(window.innerWidth - pop.offsetWidth - 12, Math.max(12, rect.right - pop.offsetWidth));
+      pop.style.top = `${top}px`;
+      pop.style.left = `${left}px`;
+      document.getElementById('rpResCancel').onclick = () => pop.classList.add('hidden');
+      document.getElementById('rpResOk').onclick = () => {
+        const resDate = document.getElementById('rpResumeDateInput').value;
+        if (!resDate) {
+          showMessage('Inserisci una data di riattivazione valida.', 'error');
+          return;
+        }
+        pop.classList.add('hidden');
+        resumePolicyWithShift(p, resDate);
+      };
+    }
+
+    function resetForm() {
+      document.getElementById('policyForm').reset();
+      document.getElementById('editId').value = '';
+      document.getElementById('formTitle').textContent = 'Inserisci Nuova Polizza';
+      document.getElementById('btnCancelEdit').classList.add('hidden');
+      document.getElementById('datePreview').textContent = '';
+    }
+
+    function updateDatePreview() {
+      const dataVal = document.getElementById('fData').value;
+      const frazVal = document.getElementById('fFraz').value;
+      const rinnVal = document.getElementById('fRinnovo').value;
+      const previewEl = document.getElementById('datePreview');
+      if (!dataVal) {
+        previewEl.textContent = '';
+        return;
+      }
+      const sc = calcSchedule(dataVal, frazVal, rinnVal);
+      if (sc.noSchedule) {
+        previewEl.textContent = 'Nessuna scadenza periodica prevista.';
+        return;
+      }
+      const parts = [];
+      if (sc.nextDue) parts.push(`Pross. scad.: ${formatDateIT(formatISO(sc.nextDue))}`);
+      if (sc.nextRenewal) parts.push(`Pross. rinn.: ${formatDateIT(formatISO(sc.nextRenewal))}`);
+      previewEl.textContent = parts.join(' • ');
+    }
+
+    function setQuickRange(range) {
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      let from = today, to = today;
+      if (range === '7d') {
+        to = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
+      } else if (range === '30d') {
+        to = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 30);
+      } else if (range === 'thisMonth') {
+        from = new Date(today.getFullYear(), today.getMonth(), 1);
+        to = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+      } else if (range === 'nextMonth') {
+        from = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+        to = new Date(today.getFullYear(), today.getMonth() + 2, 0);
+      }
+      document.getElementById('expFrom').value = formatISO(from);
+      document.getElementById('expTo').value = formatISO(to);
+      render();
+    }
+
+    function setActiveTabUI(tab) {
+      currentTab = tab;
+      if (tab !== 'active') selectedIds.clear();
+      document.getElementById('tabActive').className = tab === 'active'
+        ? 'px-4 py-1.5 rounded-lg text-sm font-semibold bg-slate-900 text-white'
+        : 'px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-600';
+      document.getElementById('tabExpiring').className = tab === 'expiring'
+        ? 'px-4 py-1.5 rounded-lg text-sm font-semibold bg-slate-900 text-white flex items-center gap-2'
+        : 'px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-600 flex items-center gap-2';
+      document.getElementById('tabLost').className = tab === 'lost'
+        ? 'px-4 py-1.5 rounded-lg text-sm font-semibold bg-slate-900 text-white flex items-center gap-2'
+        : 'px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-600 flex items-center gap-2';
+      document.getElementById('tabSuspended').className = tab === 'suspended'
+        ? 'px-4 py-1.5 rounded-lg text-sm font-semibold bg-slate-900 text-white flex items-center gap-2'
+        : 'px-4 py-1.5 rounded-lg text-sm font-semibold text-slate-600 flex items-center gap-2';
+      const bar = document.getElementById('expiringFilterBar');
+      if (tab === 'expiring') {
+        bar.classList.remove('hidden');
+        bar.classList.add('flex');
+      } else {
+        bar.classList.add('hidden');
+        bar.classList.remove('flex');
+      }
+      render();
+    }
+
+    function render() {
+      const qCliente = document.getElementById('searchCliente').value.trim().toLowerCase();
+      const qTarga = document.getElementById('searchTarga').value.trim().toLowerCase();
+      const qComp = document.getElementById('searchCompagnia').value.trim().toLowerCase();
+      const fStatus = document.getElementById('filterStatus').value;
+      const expFrom = document.getElementById('expFrom').value;
+      const expTo = document.getElementById('expTo').value;
+
+      const activeList = policies.filter(p => !p.persa);
+      const lostList = policies.filter(p => p.persa);
+      const suspendedList = activeList.filter(p => p.sospesa);
+      const collectedList = policies.filter(p => !p.persa && p.incassata === 'si');
+      const expiringRaw = activeList.filter(p => Boolean(getMatchingDueInRange(p, expFrom, expTo)));
+      // Deduplica per targa (o cliente+tipo+compagnia) nella lista Scadenze:
+      // se per la stessa polizza esistono sia una rata (Rinn. = NO) sia il rinnovo (Rinn. = SI),
+      // mantiene una sola riga dando priorità al rinnovo (Rinn. = SI).
+      const expMap = new Map();
+      expiringRaw.forEach(p => {
+        const t = String(p.targa || '').trim().toUpperCase();
+        const key = t && t !== '—' && t !== '?' ? `T:${t}` : `C:${(p.cliente || '').trim().toLowerCase()}|${p.tipo || ''}|${(p.compagnia || '').trim().toLowerCase()}`;
+        const prev = expMap.get(key);
+        if (!prev) {
+          expMap.set(key, p);
+        } else {
+          const prevSi = String(prev.rinnovo || '').trim().toLowerCase() === 'si';
+          const curSi = String(p.rinnovo || '').trim().toLowerCase() === 'si';
+          if (curSi && !prevSi) {
+            expMap.set(key, p);
+          } else if (curSi === prevSi) {
+            const dPrev = getMatchingDueInRange(prev, expFrom, expTo) || prev.data || '';
+            const dCur = getMatchingDueInRange(p, expFrom, expTo) || p.data || '';
+            if (dCur && (!dPrev || dCur < dPrev)) expMap.set(key, p);
+          }
+        }
+      });
+      const expiringList = Array.from(expMap.values());
+
+      document.getElementById('badgeExpiring').textContent = expiringList.length;
+      document.getElementById('badgeLost').textContent = lostList.length;
+      document.getElementById('badgeSuspended').textContent = suspendedList.length;
+      const totalImporto = activeList.reduce((s, p) => s + (Number(p.importo) || 0), 0);
+      const uniquePoliciesSet = new Set(activeList.map(p => {
+        const t = String(p.targa || '').trim().toUpperCase();
+        return t && t !== '—' && t !== '?' ? `T:${t}` : `C:${(p.cliente || '').trim().toLowerCase()}|${p.tipo || ''}|${(p.compagnia || '').trim().toLowerCase()}`;
+      }));
+      const uniquePoliciesCount = uniquePoliciesSet.size;
+      const nExp = activeList.filter(p => getStatusInfo(p).code === 'expired').length;
+      const nSev = activeList.filter(p => getStatusInfo(p).code === 'severe').length;
+      const nSusp = activeList.filter(p => p.sospesa).length;
+      const nUnpaid = activeList.filter(p => p.incassata === 'no').length;
+      const baseList = currentTab === 'lost'
+        ? lostList
+        : (currentTab === 'suspended'
+            ? suspendedList
+            : (currentTab === 'expiring'
+                ? expiringList
+                : (currentTab === 'collected'
+                    ? collectedList
+                    : (currentTab === 'portfolio' ? activeList : activeList))));
+
+      const filtered = baseList.filter(p => {
+        if (qCliente && !(p.cliente || '').toLowerCase().includes(qCliente)) return false;
+        if (qTarga && !(p.targa || '').toLowerCase().includes(qTarga)) return false;
+        if (qComp && !(p.compagnia || '').toLowerCase().includes(qComp)) return false;
+        if (currentTab === 'collected' && window._printDateFilter) {
+          const { from, to } = window._printDateFilter;
+          const dInc = p.dataIncasso || '';
+          if (from && (!dInc || dInc < from)) return false;
+          if (to && (!dInc || dInc > to)) return false;
+        } else if ((currentTab === 'active' || currentTab === 'portfolio') && window._printDateFilter) {
+          const { from, to } = window._printDateFilter;
+          if (from && (!p.data || p.data < from)) return false;
+          if (to && (!p.data || p.data > to)) return false;
+        }
+        if (currentTab === 'lost' && window._printDateFilter) {
+          const { from, to } = window._printDateFilter;
+          if (from && (!p.data || p.data < from)) return false;
+          if (to && (!p.data || p.data > to)) return false;
+        }
+        const matchDue = currentTab === 'expiring' ? getMatchingDueInRange(p, expFrom, expTo) : null;
+        const st = getStatusInfo(p, currentTab === 'expiring' ? matchDue : null);
+        if (fStatus === 'expired' && st.code !== 'expired' && st.code !== 'severe') return false;
+        if (fStatus === 'severe' && st.code !== 'severe') return false;
+        if (fStatus === 'unpaid' && p.incassata !== 'no') return false;
+        if (fStatus === 'suspended' && !p.sospesa) return false;
+        return true;
+      }).sort((a, b) => {
+        const da = currentTab === 'expiring' ? (getMatchingDueInRange(a, expFrom, expTo) || a.data || '') : (a.data || '');
+        const db = currentTab === 'expiring' ? (getMatchingDueInRange(b, expFrom, expTo) || b.data || '') : (b.data || '');
+        const cmp = da.localeCompare(db);
+        return sortDir === 'asc' ? cmp : -cmp;
+      });
+
+      const sortIcon = document.getElementById('sortDataIcon');
+      if (sortIcon) sortIcon.textContent = sortDir === 'asc' ? '↑' : '↓';
+
+      document.getElementById('resultCount').textContent = `Visualizzate: ${filtered.length} polizze`;
+
+      const printTitleEl = document.getElementById('printHeaderTitle');
+      if (printTitleEl) {
+        const secLabels = {
+          active: 'Foglio Cassa — Elenco Polizze Attive',
+          portfolio: 'Foglio Cassa — Portafoglio (Attive + Sospese)',
+          expiring: 'Foglio Cassa — Elenco Scadenze',
+          collected: 'Foglio Cassa — Elenco Polizze Incassate',
+          lost: 'Foglio Cassa — Elenco Polizze Perse'
+        };
+        printTitleEl.textContent = secLabels[currentTab] || 'Foglio Cassa — Elenco Polizze';
+        const filterParts = [];
+        if (qCliente) filterParts.push(`Cliente: ${qCliente}`);
+        if (qComp) filterParts.push(`Compagnia: ${qComp}`);
+        const pFrom = currentTab === 'expiring' ? expFrom : (window._printDateFilter ? window._printDateFilter.from : '');
+        const pTo = currentTab === 'expiring' ? expTo : (window._printDateFilter ? window._printDateFilter.to : '');
+        if (pFrom || pTo) filterParts.push(`Periodo: ${pFrom ? formatDateIT(pFrom) : '...'} - ${pTo ? formatDateIT(pTo) : '...'}`);
+        document.getElementById('printHeaderFilters').textContent = filterParts.length > 0 ? filterParts.join(' | ') : 'Tutti i record';
+        document.getElementById('printHeaderDate').textContent = `Stampato il: ${formatDateIT(todayISO())}`;
+        const printSum = filtered.reduce((s, p) => s + normalizeEuro(p.importo), 0);
+        document.getElementById('printHeaderCount').textContent = `Tot. polizze: ${filtered.length}`;
+        document.getElementById('printHeaderTotal').textContent = `Tot. importo: ${formatEUR(printSum)}`;
+      }
+      const showPaidAndStatus = true;
+      const showPaidCol = currentTab !== 'active' && currentTab !== 'expiring';
+      const showCollectedDate = currentTab === 'collected';
+      const showSuspendCols = currentTab === 'suspended';
+      const showSelectCol = currentTab === 'active';
+      const bulkPaidBtns = document.getElementById('bulkPaidBtns');
+      if (bulkPaidBtns) bulkPaidBtns.classList.add('hidden');
+      document.querySelectorAll('thead th[data-col="select"]').forEach(th => {
+        th.classList.toggle('hidden', !showSelectCol);
+      });
+      const chkAll = document.getElementById('chkSelectAll');
+      if (chkAll) {
+        chkAll.checked = showSelectCol && filtered.length > 0 && filtered.every(p => selectedIds.has(p.id));
+      }
+      document.querySelectorAll('thead th[data-col="paid"]').forEach(th => {
+        th.classList.toggle('hidden', !showPaidCol);
+      });
+      document.querySelectorAll('thead th[data-col="status"]').forEach(th => {
+        th.classList.toggle('hidden', !showPaidAndStatus);
+      });
+      document.querySelectorAll('thead th[data-col="collectedDate"]').forEach(th => {
+        th.classList.toggle('hidden', !showCollectedDate);
+      });
+      document.querySelectorAll('thead th[data-col="suspendFrom"], thead th[data-col="suspendTo"]').forEach(th => {
+        th.classList.toggle('hidden', !showSuspendCols);
+      });
+
+      const tbody = document.getElementById('policyTbody');
+      if (filtered.length === 0) {
+        const emptyMsg = policies.length === 0
+          ? 'Nessuna polizza presente. Clicca su "Importa CSV/JSON" in alto per caricare il file Lista 2026.csv oppure inserisci una polizza dal modulo.'
+          : 'Nessuna polizza trovata con i filtri selezionati.';
+        const colspan = (showPaidAndStatus ? 13 : 12) + (showPaidCol ? 1 : 0) + (showCollectedDate ? 1 : 0) + (showSuspendCols ? 2 : 0) + (showSelectCol ? 1 : 0);
+        tbody.innerHTML = `<tr><td colspan="${colspan}" class="py-10 px-4 text-center text-slate-500 font-medium">${emptyMsg}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(p => {
+        const matchDue = currentTab === 'expiring' ? getMatchingDueInRange(p, expFrom, expTo) : null;
+        const displayDateISO = (currentTab === 'expiring' && matchDue) ? matchDue : p.data;
+        const st = getStatusInfo(p, currentTab === 'expiring' ? displayDateISO : null, currentTab === 'active');
+        const sc = calcSchedule(displayDateISO, p.frazionamento, p.rinnovo);
+        const garTxt = Array.isArray(p.garanzie) ? p.garanzie.join(', ') : '';
+
+        const nextDueHtml = (p.sospesa && p.sospesaFino && currentTab !== 'expiring')
+          ? `<div class="font-semibold text-blue-800 tabular-nums">${formatDateIT(p.sospesaFino)}</div>
+             <div class="text-[10px] text-blue-600 font-medium">Fine sospensione</div>`
+          : (sc.noSchedule
+              ? '<span class="text-slate-400 italic text-xs">Nessuna</span>'
+              : `<div class="font-semibold tabular-nums">${sc.nextDue ? formatDateIT(formatISO(sc.nextDue)) : '—'}</div>
+                 <div class="text-[10px] text-slate-500">${sc.installments.map(d => formatDateIT(formatISO(d))).join(', ')}</div>`);
+        const effectiveRenewalISO = p.prossimoRinnovo || (sc.nextRenewal ? formatISO(sc.nextRenewal) : '');
+        const nextRenHtml = sc.noSchedule
+          ? '<span class="text-slate-400 italic text-xs">Nessuna</span>'
+          : (currentTab === 'active'
+              ? `<input type="date" data-pross-rinnovo-id="${escapeHtml(p.id)}" value="${escapeHtml(effectiveRenewalISO)}" class="w-[108px] px-1 py-0.5 rounded border border-slate-300 bg-white text-slate-900 text-[10px] tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900" title="Prossimo rinnovo modificabile" />`
+              : `<span class="tabular-nums font-medium text-slate-800">${effectiveRenewalISO ? formatDateIT(effectiveRenewalISO) : '—'}</span>`);
+
+        const rinnovoVal = String(p.rinnovo || 'no').trim().toLowerCase() === 'si' ? 'si' : 'no';
+        const rinnovoHtml = currentTab === 'active'
+          ? `<select data-rinnovo-id="${escapeHtml(p.id)}" class="px-1 py-0.5 rounded border border-slate-300 bg-white text-slate-900 text-[10px] font-semibold uppercase focus:outline-none focus:ring-2 focus:ring-slate-900" title="Rinnovo Si/No">
+               <option value="si" ${rinnovoVal === 'si' ? 'selected' : ''}>Si</option>
+               <option value="no" ${rinnovoVal === 'no' ? 'selected' : ''}>No</option>
+             </select>`
+          : `<span class="uppercase font-semibold">${escapeHtml(rinnovoVal)}</span>`;
+
+        const incassaBtn = currentTab === 'expiring'
+          ? (p.incassata === 'si' && p.dataIncasso && p.scadenzaLavorata === displayDateISO
+              ? `<span class="px-2 py-1 rounded-md bg-emerald-200 border border-emerald-400 text-emerald-900 text-[10px] font-bold">✓ Lavorata</span>`
+              : `<button type="button" data-collect="${escapeHtml(p.id)}" data-due="${escapeHtml(displayDateISO || '')}" class="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Incassa</button>`)
+          : '';
+
+        const actionBtn = p.persa
+          ? `<button type="button" data-recover="${escapeHtml(p.id)}" class="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Recupera +1a</button>`
+          : `<button type="button" data-lost="${escapeHtml(p.id)}" class="px-2.5 py-1 rounded-md bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-semibold">Segna Persa</button>`;
+
+        const suspendBtn = p.persa
+          ? ''
+          : (p.sospesa
+              ? (currentTab === 'expiring'
+                  ? `<button type="button" data-cancel-suspend="${escapeHtml(p.id)}" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold">Annulla Sospensione</button>`
+                  : `<button type="button" data-resume="${escapeHtml(p.id)}" class="px-2 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 text-[10px] font-semibold">Riattiva</button>`)
+              : `<button type="button" data-suspend="${escapeHtml(p.id)}" data-due="${escapeHtml(displayDateISO || '')}" class="px-2 py-0.5 rounded bg-blue-100 hover:bg-blue-200 border border-blue-300 text-blue-900 text-[10px] font-semibold">Sospendi</button>`);
+
+        const importoHtml = currentTab === 'expiring'
+          ? `<input type="number" step="0.01" min="0" data-importo-id="${escapeHtml(p.id)}" value="${Number(normalizeEuro(p.importo)).toFixed(2)}" class="w-24 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-slate-900 text-right font-bold tabular-nums text-[11px] focus:outline-none focus:ring-2 focus:ring-emerald-500" title="Vecchio importo modificabile prima dell'incasso" />`
+          : `<span class="font-bold tabular-nums text-slate-900">${formatEUR(normalizeEuro(p.importo))}</span>`;
+
+        const hasTessera = Array.isArray(p.garanzie) && p.garanzie.some(g => String(g).toLowerCase() === 'tessera');
+        const aciExtraHtml = (hasTessera && rinnovoVal === 'si')
+          ? `<div class="mt-0.5"><span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 text-[9px] font-bold whitespace-nowrap" title="Tessera ACI valorizzata a parte (+ € 63,00)">ACI + € 63,00</span></div>`
+          : '';
+
+        const paidCellHtml = showPaidCol
+          ? `<td class="py-2 px-1.5">
+               <button type="button" data-paid="${escapeHtml(p.id)}" class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${p.incassata === 'si' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-slate-100 text-slate-700 border border-slate-300'}">${escapeHtml(p.incassata || 'no')}</button>
+             </td>`
+          : '';
+
+        const statusCellHtml = showPaidAndStatus
+          ? `<td class="py-2 px-1.5"><span class="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${st.badgeClass}">${escapeHtml(st.label)}</span></td>`
+          : '';
+        const collectedDateCellHtml = showCollectedDate
+          ? `<td class="py-2 px-1.5 font-semibold text-emerald-800 tabular-nums whitespace-nowrap">${p.dataIncasso ? formatDateIT(p.dataIncasso) : '—'}</td>`
+          : '';
+        const suspendFromCellHtml = showSuspendCols
+          ? `<td class="py-2 px-1.5"><input type="date" data-suspend-from-id="${escapeHtml(p.id)}" value="${escapeHtml(p.sospesaDal || '')}" class="w-[108px] px-1 py-0.5 rounded border border-blue-300 bg-white text-slate-900 text-[10px] tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600" title="Data sospensione modificabile" /></td>`
+          : '';
+        const suspendToCellHtml = showSuspendCols
+          ? `<td class="py-2 px-1.5"><input type="date" data-suspend-to-id="${escapeHtml(p.id)}" value="${escapeHtml(p.sospesaFino || '')}" class="w-[108px] px-1 py-0.5 rounded border border-blue-300 bg-white text-slate-900 text-[10px] tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600" title="Data riattivazione modificabile" /></td>`
+          : '';
+        const selectCellHtml = showSelectCol
+          ? `<td class="py-2 px-1.5 text-center no-print"><input type="checkbox" data-select-id="${escapeHtml(p.id)}" ${selectedIds.has(p.id) ? 'checked' : ''} class="rounded border-slate-300 cursor-pointer" title="Seleziona riga" /></td>`
+          : '';
+
+        return `
+          <tr class="${st.rowClass}">
+            ${selectCellHtml}
+            <td class="py-2 px-1.5 font-medium tabular-nums whitespace-nowrap">${formatDateIT(displayDateISO)}</td>
+            <td class="py-2 px-1.5 capitalize">${escapeHtml(p.frazionamento)}</td>
+            <td class="py-2 px-1.5">${rinnovoHtml}</td>
+            <td class="py-2 px-1.5 font-semibold break-words">
+              <button type="button" data-client="${escapeHtml(p.cliente)}" class="text-left text-slate-900 hover:text-indigo-700 hover:underline focus:outline-none" title="Apri scheda cliente">${escapeHtml(p.cliente)}</button>
+            </td>
+            <td class="py-2 px-1.5"><span class="px-1.5 py-0.5 rounded bg-slate-800 text-white text-[10px] font-bold">${escapeHtml(p.tipo)}</span></td>
+            <td class="py-2 px-1.5 font-mono text-[10px] whitespace-nowrap min-w-[96px]">${escapeHtml(p.targa || '—')}</td>
+            <td class="py-2 px-1.5 text-[10px] break-words max-w-[110px]" title="${escapeHtml(garTxt)}">${escapeHtml(garTxt || '—')}</td>
+            <td class="py-2 px-1.5 text-right"><div class="flex flex-col items-end">${importoHtml}${aciExtraHtml}</div></td>
+            ${paidCellHtml}
+            <td class="py-2 px-1.5 text-[10px] break-words">${escapeHtml(p.compagnia || '—')}</td>
+            ${collectedDateCellHtml}
+            ${suspendFromCellHtml}
+            ${suspendToCellHtml}
+            <td class="py-2 px-1.5">${nextDueHtml}</td>
+            <td class="py-2 px-1.5">${nextRenHtml}</td>
+            ${statusCellHtml}
+            <td class="py-2 px-1.5 text-right no-print">
+              <div class="flex flex-wrap justify-end items-center gap-1">
+                ${incassaBtn}
+                <button type="button" data-edit="${escapeHtml(p.id)}" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-[10px] font-semibold">Modifica</button>
+                ${suspendBtn}
+                ${actionBtn}
+                <button type="button" data-del="${escapeHtml(p.id)}" class="px-2 py-0.5 rounded bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[10px] font-semibold">Elimina</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // --- Robust CSV Parser & Lista 2026 Normalizers ---
+    function parseCSVLine(line, sep) {
+      const res = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+          else inQuotes = !inQuotes;
+        } else if (ch === sep && !inQuotes) {
+          res.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      res.push(cur.trim());
+      return res;
+    }
+
+    function normalizeHeader(h) {
+      return String(h || '').replace(/^\uFEFF/, '').toLowerCase().replace(/[\s._/-]+/g, '').trim();
+    }
+
+    function normalizeDateToISO(raw) {
+      if (!raw) return '';
+      const s = String(raw).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+      if (m) {
+        const d = String(Number(m[1])).padStart(2, '0');
+        const mo = String(Number(m[2])).padStart(2, '0');
+        let y = Number(m[3]);
+        if (y < 100) y += 2000;
+        return `${y}-${mo}-${d}`;
+      }
+      return '';
+    }
+
+    function normalizeFraz(raw) {
+      const s = String(raw || '').trim().toLowerCase();
+      if (s === 'a' || s.startsWith('ann')) return 'annuale';
+      if (s === 's' || s.startsWith('sem')) return 'semestrale';
+      if (s === 'q' || s.startsWith('quad')) return 'quadrimestrale';
+      if (s === 't' || s.startsWith('trim')) return 'trimestrale';
+      if (s === 'm' || s.startsWith('mens')) return 'mensile';
+      if (s.startsWith('temp')) return 'temporaneo';
+      if (s.startsWith('unic') || s.startsWith('antic') || s === 'u') return 'unico';
+      return 'annuale';
+    }
+
+    function normalizeSiNo(raw, def = 'no') {
+      const s = String(raw || '').trim().toLowerCase();
+      if (s === 'si' || s === 'sì' || s === 's' || s === 'x' || s === '1' || s === 'true') return 'si';
+      if (s === 'no' || s === 'n' || s === '0' || s === 'false') return 'no';
+      return def;
+    }
+
+    function isCheckedGar(raw) {
+      const s = String(raw || '').trim().toLowerCase();
+      return s === 'si' || s === 'sì' || s === 's' || s === 'x' || s === '1' || s === 'true';
+    }
+
+    function normalizeEuro(raw) {
+      if (typeof raw === 'number' && !isNaN(raw)) return raw;
+      let s = String(raw ?? '').trim().replace(/[^\d,.\-]/g, '');
+      if (!s) return 0;
+      if (s.includes(',') && s.includes('.')) {
+        if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+          s = s.replace(/\./g, '').replace(',', '.');
+        } else {
+          s = s.replace(/,/g, '');
+        }
+      } else if (s.includes(',')) {
+        s = s.replace(',', '.');
+      }
+      const n = parseFloat(s);
+      return isNaN(n) ? 0 : Math.round(n * 100) / 100;
+    }
+
+    function importCSVText(txt) {
+      const lines = String(txt || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (lines.length < 2) return { imported: [], skipped: 0 };
+      const headerLine = lines[0];
+      const sep = (headerLine.split(';').length >= headerLine.split(',').length) ? ';' : ',';
+      const rawHeaders = parseCSVLine(headerLine, sep);
+      const headers = rawHeaders.map(normalizeHeader);
+
+      const imported = [];
+      let skipped = 0;
+
+      for (let i = 1; i < lines.length; i++) {
+        const cols = parseCSVLine(lines[i], sep);
+        const row = {};
+        headers.forEach((h, idx) => { row[h] = cols[idx] !== undefined ? cols[idx] : ''; });
+
+        const getField = (...keys) => {
+          for (const k of keys) {
+            if (row[k] !== undefined && String(row[k]).trim() !== '') return row[k];
+          }
+          return '';
+        };
+
+        const rawData = getField('scadenza', 'data', 'decorrenza');
+        const data = normalizeDateToISO(rawData);
+        const cliente = String(getField('cliente', 'contraente', 'nominativo')).trim();
+        if (!data && !cliente) { skipped++; continue; }
+
+        const frazRaw = getField('frazionamento', 'fraz', 'as');
+        const frazionamento = normalizeFraz(frazRaw);
+        const rinnovo = normalizeSiNo(getField('rinnovo', 'rin', 'rinn'), 'si');
+        const tipoRaw = String(getField('tipo', 'ramo') || 'RCA').trim().toUpperCase();
+        const tipo = tipoRaw.includes('ACI') ? 'ACI' : (tipoRaw.includes('RCA') ? 'RCA' : 'Rami');
+        const targa = String(getField('targa')).trim();
+
+        const garanzie = [];
+        const garColRaw = getField('garanzie');
+        if (garColRaw && garColRaw.includes('|')) {
+          garColRaw.split('|').map(x => x.trim()).filter(Boolean).forEach(g => garanzie.push(g));
+        } else {
+          if (isCheckedGar(getField('incfur', 'incfurt', 'inc'))) garanzie.push('Inc/Fur');
+          if (isCheckedGar(getField('esp'))) garanzie.push('ESP');
+          if (isCheckedGar(getField('atm', 'eatm'))) garanzie.push('ATM');
+          if (isCheckedGar(getField('cristalli'))) garanzie.push('Cristalli');
+          if (isCheckedGar(getField('assistenza'))) garanzie.push('Assistenza');
+          if (isCheckedGar(getField('infortuni'))) garanzie.push('infortuni');
+          if (isCheckedGar(getField('kasko'))) garanzie.push('Kasko');
+          if (isCheckedGar(getField('tessera'))) garanzie.push('Tessera');
+        }
+
+        const importo = normalizeEuro(getField('totale', 'importo', 'premio', 'importoe', 'importo€'));
+        const incassata = 'si';
+        const dataIncasso = normalizeDateToISO(getField('dataincasso'));
+        const persa = String(getField('persa')).toLowerCase() === 'true';
+        const sospesa = String(getField('sospesa')).toLowerCase() === 'true';
+        const sospesaFino = normalizeDateToISO(getField('sospesafino'));
+        const compagnia = String(getField('compagnia')).trim();
+        const note = String(getField('note', 'prossimaq', 'varie')).trim();
+
+        imported.push({
+          id: getField('id') || `csv_${Date.now()}_${i}`,
+          data,
+          frazionamento,
+          rinnovo,
+          cliente,
+          tipo,
+          targa,
+          garanzie,
+          importo,
+          incassata,
+          dataIncasso,
+          compagnia,
+          note,
+          persa,
+          sospesa,
+          sospesaFino
+        });
+      }
+
+      return { imported, skipped };
+    }
+
+    function handleImportedFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const txt = String(reader.result || '');
+          if (file.name.toLowerCase().endsWith('.json')) {
+            const parsed = JSON.parse(txt);
+            const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.policies) ? parsed.policies : null);
+            if (!arr) throw new Error('Il JSON non contiene una lista di polizze.');
+            policies = arr.map(p => ({ ...p, importo: normalizeEuro(p.importo) }));
+            if (parsed && parsed.clientNotes && typeof parsed.clientNotes === 'object') {
+              clientNotes = parsed.clientNotes;
+            }
+            propagateRenewalDatesForSameTarga();
+            saveStorage();
+            render();
+            showMessage(`Importate ${arr.length} polizze da "${file.name}".`);
+          } else {
+            const { imported, skipped } = importCSVText(txt);
+            policies = imported;
+            propagateRenewalDatesForSameTarga();
+            saveStorage();
+            render();
+            showMessage(`Importate ${imported.length} polizze da ${file.name}${skipped ? ` (saltate ${skipped} righe vuote)` : ''}.`);
+          }
+        } catch (err) {
+          showMessage(`Errore importazione: ${err.message}`, 'error');
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    const btnImport = document.getElementById('btnImport');
+    btnImport.addEventListener('click', () => document.getElementById('fileImport').click());
+    btnImport.addEventListener('dragover', e => {
+      e.preventDefault();
+      btnImport.classList.add('border-amber-300', 'ring-2', 'ring-amber-300', 'scale-105');
+    });
+    btnImport.addEventListener('dragleave', () => {
+      btnImport.classList.remove('border-amber-300', 'ring-2', 'ring-amber-300', 'scale-105');
+    });
+    btnImport.addEventListener('drop', e => {
+      e.preventDefault();
+      btnImport.classList.remove('border-amber-300', 'ring-2', 'ring-amber-300', 'scale-105');
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) handleImportedFile(file);
+    });
+    document.getElementById('fileImport').addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (file) handleImportedFile(file);
+      e.target.value = '';
+    });
+
+    function downloadFile(content, filename, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // --- Event Listeners ---
+    document.getElementById('fData').addEventListener('change', updateDatePreview);
+    document.getElementById('fFraz').addEventListener('change', updateDatePreview);
+    document.getElementById('fRinnovo').addEventListener('change', updateDatePreview);
+    document.getElementById('btnAddAci').addEventListener('click', () => {
+      const tesseraCb = document.querySelector('.fGar[value="Tessera"]');
+      if (tesseraCb) {
+        tesseraCb.checked = !tesseraCb.checked;
+        const btn = document.getElementById('btnAddAci');
+        btn.classList.toggle('ring-2', tesseraCb.checked);
+        btn.classList.toggle('ring-slate-900', tesseraCb.checked);
+      }
+    });
+    document.getElementById('btnResetForm').addEventListener('click', resetForm);
+    document.getElementById('btnCancelEdit').addEventListener('click', resetForm);
+
+    document.getElementById('policyForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const id = document.getElementById('editId').value || `pol_${Date.now()}`;
+      const existing = policies.find(p => p.id === id);
+      const record = {
+        id,
+        data: document.getElementById('fData').value,
+        frazionamento: document.getElementById('fFraz').value,
+        rinnovo: document.getElementById('fRinnovo').value,
+        cliente: document.getElementById('fCliente').value.trim(),
+        tipo: document.getElementById('fTipo').value,
+        targa: document.getElementById('fTarga').value.trim().toUpperCase(),
+        garanzie: Array.from(document.querySelectorAll('.fGar:checked')).map(c => c.value),
+        importo: parseFloat(document.getElementById('fImporto').value) || 0,
+        incassata: document.getElementById('fIncassata').value,
+        compagnia: document.getElementById('fCompagnia').value.trim(),
+        note: document.getElementById('fNote').value.trim(),
+        prossimoRinnovo: document.getElementById('fProssRinnovo').value,
+        persa: existing ? Boolean(existing.persa) : false,
+        sospesa: existing ? Boolean(existing.sospesa) : false,
+        sospesaFino: existing ? (existing.sospesaFino || '') : ''
+      };
+      if (existing) {
+        policies = policies.map(p => p.id === id ? record : p);
+        showMessage(`Polizza di ${record.cliente} aggiornata.`);
+      } else {
+        policies.unshift(record);
+        showMessage(`Polizza di ${record.cliente} inserita.`);
+      }
+      propagateRenewalDatesForSameTarga();
+      saveStorage();
+      resetForm();
+      render();
+    });
+
+    document.getElementById('tabActive').addEventListener('click', () => setActiveTabUI('active'));
+    document.getElementById('tabExpiring').addEventListener('click', () => setActiveTabUI('expiring'));
+    document.getElementById('tabLost').addEventListener('click', () => setActiveTabUI('lost'));
+    document.getElementById('tabSuspended').addEventListener('click', () => setActiveTabUI('suspended'));
+    document.getElementById('thSortData').addEventListener('click', () => {
+      sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+      render();
+    });
+
+    document.getElementById('policyTbody').addEventListener('change', e => {
+      const inp = e.target;
+      if (inp && inp.dataset && inp.dataset.selectId) {
+        if (inp.checked) selectedIds.add(inp.dataset.selectId);
+        else selectedIds.delete(inp.dataset.selectId);
+        const chkAll = document.getElementById('chkSelectAll');
+        const allBoxes = Array.from(document.querySelectorAll('#policyTbody input[data-select-id]'));
+        if (chkAll && allBoxes.length > 0) chkAll.checked = allBoxes.every(b => b.checked);
+        return;
+      }
+      if (inp && inp.dataset && inp.dataset.suspendFromId) {
+        const p = policies.find(x => x.id === inp.dataset.suspendFromId);
+        if (p) {
+          p.sospesaDal = inp.value;
+          saveStorage();
+        }
+        return;
+      }
+      if (inp && inp.dataset && inp.dataset.suspendToId) {
+        const p = policies.find(x => x.id === inp.dataset.suspendToId);
+        if (p) {
+          p.sospesaFino = inp.value;
+          saveStorage();
+        }
+        return;
+      }
+      if (inp && inp.dataset && inp.dataset.rinnovoId) {
+        const p = policies.find(x => x.id === inp.dataset.rinnovoId);
+        if (p) {
+          p.rinnovo = inp.value === 'si' ? 'si' : 'no';
+          const sc = calcSchedule(p.data, p.frazionamento, p.rinnovo);
+          p.prossimoRinnovo = sc.nextRenewal ? formatISO(sc.nextRenewal) : '';
+          propagateRenewalDatesForSameTarga();
+          saveStorage();
+          render();
+          showMessage(`Rinnovo impostato su ${p.rinnovo.toUpperCase()} per ${p.cliente}.`);
+        }
+        return;
+      }
+      if (inp && inp.dataset && inp.dataset.prossRinnovoId) {
+        const p = policies.find(x => x.id === inp.dataset.prossRinnovoId);
+        if (p) {
+          const newVal = inp.value;
+          const t = String(p.targa || '').trim().toUpperCase();
+          const hasTarga = t && t !== '—' && t !== '?';
+          let updatedCount = 0;
+          policies.forEach(item => {
+            if (item.persa) return;
+            const it = String(item.targa || '').trim().toUpperCase();
+            const isSamePolicy = item.id === p.id || (hasTarga ? it === t : (!it && item.cliente === p.cliente && item.tipo === p.tipo));
+            if (isSamePolicy) {
+              item.prossimoRinnovo = newVal;
+              // Aggiorna direttamente l'input nel DOM senza ricreare la tabella
+              const domInput = document.querySelector(`input[data-pross-rinnovo-id="${item.id}"]`);
+              if (domInput && domInput !== inp) domInput.value = newVal;
+              updatedCount++;
+            }
+          });
+          saveStorage();
+          if (updatedCount > 1) {
+            showMessage(`Pross. Rinn. aggiornato su tutte le ${updatedCount} scadenze della polizza (${hasTarga ? t : p.cliente}).`);
+          }
+        }
+      }
+    });
+
+    document.getElementById('expFrom').addEventListener('change', render);
+    document.getElementById('expTo').addEventListener('change', render);
+    document.querySelectorAll('[data-range]').forEach(btn => {
+      btn.addEventListener('click', () => setQuickRange(btn.dataset.range));
+    });
+
+    ['searchCliente', 'searchTarga', 'searchCompagnia', 'filterStatus'].forEach(id => {
+      document.getElementById(id).addEventListener('input', render);
+      document.getElementById(id).addEventListener('change', render);
+    });
+
+    document.getElementById('policyTbody').addEventListener('click', e => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+
+      if (btn.dataset.client) {
+        openClientModal(btn.dataset.client);
+      } else if (btn.dataset.collect) {
+        const p = policies.find(x => x.id === btn.dataset.collect);
+        if (!p) return;
+        const dueDate = btn.dataset.due || p.data;
+        const tr = btn.closest('tr');
+        const impInput = tr ? tr.querySelector('input[data-importo-id]') : null;
+        let newImporto = normalizeEuro(p.importo);
+        if (impInput) {
+          const newVal = parseFloat(impInput.value);
+          if (!isNaN(newVal) && newVal >= 0) newImporto = Math.round(newVal * 100) / 100;
+        }
+        showCollectPrompt(p, dueDate, newImporto, btn);
+      } else if (btn.dataset.paid) {
+        const p = policies.find(x => x.id === btn.dataset.paid);
+        if (!p) return;
+        p.incassata = p.incassata === 'si' ? 'no' : 'si';
+        saveStorage();
+        render();
+      } else if (btn.dataset.edit) {
+        const p = policies.find(x => x.id === btn.dataset.edit);
+        if (!p) return;
+        document.getElementById('editId').value = p.id;
+        document.getElementById('fData').value = p.data || '';
+        document.getElementById('fFraz').value = p.frazionamento || 'annuale';
+        document.getElementById('fRinnovo').value = p.rinnovo || 'si';
+        document.getElementById('fCliente').value = p.cliente || '';
+        document.getElementById('fTipo').value = p.tipo || 'RCA';
+        document.getElementById('fTarga').value = p.targa || '';
+        document.getElementById('fImporto').value = p.importo ?? 0;
+        document.getElementById('fIncassata').value = p.incassata || 'no';
+        document.getElementById('fCompagnia').value = p.compagnia || '';
+        document.getElementById('fNote').value = p.note || '';
+        document.getElementById('fProssRinnovo').value = p.prossimoRinnovo || '';
+        const setG = new Set(p.garanzie || []);
+        document.querySelectorAll('.fGar').forEach(cb => cb.checked = setG.has(cb.value));
+        document.getElementById('formTitle').textContent = `Modifica Polizza — ${p.cliente}`;
+        document.getElementById('btnCancelEdit').classList.remove('hidden');
+        updateDatePreview();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (btn.dataset.suspend) {
+        const p = policies.find(x => x.id === btn.dataset.suspend);
+        if (p) showSuspendPrompt(p, btn, btn.dataset.due || '');
+      } else if (btn.dataset.cancelSuspend) {
+        const p = policies.find(x => x.id === btn.dataset.cancelSuspend);
+        if (!p) return;
+        p.sospesa = false;
+        p.sospesaDal = '';
+        p.sospesaFino = '';
+        if (p.incassata !== 'si') p.scadenzaLavorata = '';
+        saveStorage();
+        render();
+        showMessage(`Sospensione annullata per ${p.cliente}.`);
+      } else if (btn.dataset.resume) {
+        const p = policies.find(x => x.id === btn.dataset.resume);
+        if (!p) return;
+        showResumePrompt(p, btn);
+      } else if (btn.dataset.lost) {
+        const p = policies.find(x => x.id === btn.dataset.lost);
+        if (!p) return;
+        showConfirm(`Segnare come PERSA la polizza di ${p.cliente}?`, () => {
+          p.persa = true;
+          p.sospesa = false;
+          saveStorage();
+          render();
+          showMessage(`Polizza di ${p.cliente} spostata in Polizze Perse.`);
+        }, 'Segna Persa', 'bg-amber-600 hover:bg-amber-500', btn);
+      } else if (btn.dataset.recover) {
+        const p = policies.find(x => x.id === btn.dataset.recover);
+        if (!p) return;
+        const base = parseISO(p.data) || new Date();
+        p.data = formatISO(addMonths(base, 12));
+        p.persa = false;
+        p.incassata = 'no';
+        saveStorage();
+        render();
+        showMessage(`Polizza di ${p.cliente} recuperata al ${formatDateIT(p.data)} in Polizze Attive.`);
+      } else if (btn.dataset.del) {
+        const p = policies.find(x => x.id === btn.dataset.del);
+        if (!p) return;
+        showConfirm(`Eliminare definitivamente la polizza di ${p.cliente}?`, () => {
+          policies = policies.filter(x => x.id !== p.id);
+          saveStorage();
+          render();
+          showMessage(`Polizza di ${p.cliente} eliminata.`);
+        }, 'Elimina', 'bg-red-600 hover:bg-red-500', btn);
+      }
+    });
+
+    // --- Salvataggi & Backup Modal ---
+    const backupModal = document.getElementById('backupModal');
+    const closeBackupModal = () => backupModal.classList.add('hidden');
+    const BACKUP_META_KEY = 'foglio_cassa_last_backup_meta';
+
+    function updateBackupInfoText() {
+      const el = document.getElementById('backupLastInfo');
+      if (!el) return;
+      try {
+        const meta = localStorage.getItem(BACKUP_META_KEY);
+        el.textContent = meta ? `Ultimo salvataggio backup: ${meta}` : 'Nessun backup salvato in questa sessione.';
+      } catch (e) {
+        el.textContent = '';
+      }
+    }
+
+    function buildBackupFilename() {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const dataStr = `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}`;
+      return `Lista polizze (${dataStr}).json`;
+    }
+
+    document.getElementById('btnBackup').addEventListener('click', () => {
+      updateBackupInfoText();
+      backupModal.classList.remove('hidden');
+    });
+    document.getElementById('btnCloseBackupModal').addEventListener('click', closeBackupModal);
+
+    document.getElementById('btnSaveBackupFile').addEventListener('click', async () => {
+      const payload = JSON.stringify({
+        app: 'Foglio Cassa Polizze Assicurative',
+        savedAt: new Date().toISOString(),
+        count: policies.length,
+        policies,
+        clientNotes
+      }, null, 2);
+      const filename = buildBackupFilename();
+      try {
+        if (window.showSaveFilePicker) {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: filename,
+            types: [{ description: 'File Backup JSON', accept: { 'application/json': ['.json'] } }]
+          });
+          const writable = await handle.createWritable();
+          await writable.write(payload);
+          await writable.close();
+          const nowTxt = new Date().toLocaleString('it-IT');
+          localStorage.setItem(BACKUP_META_KEY, `${handle.name || filename} (${nowTxt})`);
+          closeBackupModal();
+          showMessage(`Backup salvato in "${handle.name || filename}" (${policies.length} polizze).`);
+          return;
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+      downloadFile(payload, filename, 'application/json');
+      const nowTxt = new Date().toLocaleString('it-IT');
+      try { localStorage.setItem(BACKUP_META_KEY, `${filename} (${nowTxt})`); } catch (e) {}
+      closeBackupModal();
+      showMessage(`Backup scaricato: "${filename}" (${policies.length} polizze).`);
+    });
+
+    document.getElementById('btnLoadBackupFile').addEventListener('click', () => {
+      document.getElementById('fileBackupLoad').click();
+    });
+
+    document.getElementById('fileBackupLoad').addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || ''));
+          const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.policies) ? parsed.policies : null);
+          if (!arr) throw new Error('Formato backup non valido.');
+          policies = arr.map(p => ({ ...p, importo: normalizeEuro(p.importo) }));
+          if (parsed && parsed.clientNotes && typeof parsed.clientNotes === 'object') {
+            clientNotes = parsed.clientNotes;
+          }
+          propagateRenewalDatesForSameTarga();
+          saveStorage();
+          closeBackupModal();
+          render();
+          showMessage(`Backup "${file.name}" ripristinato (${policies.length} polizze).`);
+        } catch (err) {
+          showMessage(`Errore apertura backup: ${err.message}`, 'error');
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+      e.target.value = '';
+    });
+
+    document.getElementById('btnExportExcel').addEventListener('click', () => {
+      if (policies.length === 0) {
+        showMessage('Nessuna polizza da esportare in Excel.', 'error');
+        return;
+      }
+      const headers = [
+        'Data', 'Frazionamento', 'Rinnovo', 'Cliente', 'Tipo', 'Targa',
+        'Garanzie', 'Importo (€)', 'Incassata', 'Data Incasso',
+        'Compagnia', 'Pross. Scadenza', 'Pross. Rinnovo', 'Stato', 'Note'
+      ];
+      const rowsHtml = policies.map(p => {
+        const st = getStatusInfo(p);
+        const sc = calcSchedule(p.data, p.frazionamento, p.rinnovo);
+        const nextDue = sc.nextDue ? formatDateIT(formatISO(sc.nextDue)) : '';
+        const nextRen = p.prossimoRinnovo ? formatDateIT(p.prossimoRinnovo) : (sc.nextRenewal ? formatDateIT(formatISO(sc.nextRenewal)) : '');
+        const gar = Array.isArray(p.garanzie) ? p.garanzie.join(', ') : '';
+        const imp = Number(normalizeEuro(p.importo)).toFixed(2).replace('.', ',');
+        return `<tr>
+          <td>${escapeHtml(p.data ? formatDateIT(p.data) : '')}</td>
+          <td>${escapeHtml(p.frazionamento || '')}</td>
+          <td>${escapeHtml(String(p.rinnovo || 'no').toUpperCase())}</td>
+          <td>${escapeHtml(p.cliente || '')}</td>
+          <td>${escapeHtml(p.tipo || '')}</td>
+          <td>${escapeHtml(p.targa || '')}</td>
+          <td>${escapeHtml(gar)}</td>
+          <td style="mso-number-format:'#,##0.00'; text-align:right;">${imp}</td>
+          <td>${escapeHtml(String(p.incassata || 'no').toUpperCase())}</td>
+          <td>${escapeHtml(p.dataIncasso ? formatDateIT(p.dataIncasso) : '')}</td>
+          <td>${escapeHtml(p.compagnia || '')}</td>
+          <td>${escapeHtml(nextDue)}</td>
+          <td>${escapeHtml(nextRen)}</td>
+          <td>${escapeHtml(st.label)}</td>
+          <td>${escapeHtml(p.note || '')}</td>
+        </tr>`;
+      }).join('');
+
+      const excelDoc = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="UTF-8">
+  <!--[if gte mso 9]><xml>
+    <x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>
+      <x:Name>Polizze</x:Name>
+      <x:WorksheetOptions>
+        <x:DisplayGridlines/>
+        <x:AutoFilter x:Range="R1C1:R${policies.length + 1}C${headers.length}" xmlns="urn:schemas-microsoft-com:office:excel"/>
+      </x:WorksheetOptions>
+    </x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook>
+  </xml><![endif]-->
+  <style>
+    table { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt; }
+    th { background-color: #1e293b; color: #ffffff; font-weight: bold; padding: 6px 8px; border: 1px solid #cbd5e1; }
+    td { padding: 4px 8px; border: 1px solid #cbd5e1; vertical-align: middle; }
+  </style>
+</head>
+<body>
+  <table>
+    <thead><tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+</body>
+</html>`;
+
+      const filename = `lista_polizze_${todayISO()}.xls`;
+      downloadFile(excelDoc, filename, 'application/vnd.ms-excel;charset=utf-8;');
+      closeBackupModal();
+      showMessage(`Esportata la lista polizze in Excel ("${filename}") con filtri attivi.`);
+    });
+
+    // --- Client Card Modal Listeners ---
+    const clientModal = document.getElementById('clientModal');
+    const closeClientModal = () => clientModal.classList.add('hidden');
+    document.getElementById('btnCloseClientModal').addEventListener('click', closeClientModal);
+    document.getElementById('btnSaveClientNotes').addEventListener('click', () => {
+      if (!currentClientKey) return;
+      clientNotes[currentClientKey] = document.getElementById('cmNotes').value;
+      saveStorage();
+      document.getElementById('cmNotesStatus').textContent = 'Note salvate!';
+    });
+
+    const printModal = document.getElementById('printModal');
+    const closePrintModal = () => printModal.classList.add('hidden');
+    document.getElementById('btnPrint').addEventListener('click', () => {
+      document.getElementById('printSection').value = currentTab;
+      document.getElementById('printCliente').value = document.getElementById('searchCliente').value;
+      document.getElementById('printCompagnia').value = document.getElementById('searchCompagnia').value;
+      document.getElementById('printFrom').value = currentTab === 'expiring' ? document.getElementById('expFrom').value : '';
+      document.getElementById('printTo').value = currentTab === 'expiring' ? document.getElementById('expTo').value : '';
+      printModal.classList.remove('hidden');
+    });
+    document.getElementById('btnClosePrintModal').addEventListener('click', closePrintModal);
+    document.getElementById('btnCancelPrint').addEventListener('click', closePrintModal);
+    document.getElementById('btnConfirmPrint').addEventListener('click', () => {
+      const sec = document.getElementById('printSection').value;
+      const cli = document.getElementById('printCliente').value.trim();
+      const comp = document.getElementById('printCompagnia').value.trim();
+      const from = document.getElementById('printFrom').value;
+      const to = document.getElementById('printTo').value;
+
+      const prevTab = currentTab;
+      const prevCli = document.getElementById('searchCliente').value;
+      const prevComp = document.getElementById('searchCompagnia').value;
+      const prevFrom = document.getElementById('expFrom').value;
+      const prevTo = document.getElementById('expTo').value;
+
+      document.getElementById('searchCliente').value = cli;
+      document.getElementById('searchCompagnia').value = comp;
+      if (sec === 'expiring') {
+        document.getElementById('expFrom').value = from;
+        document.getElementById('expTo').value = to;
+        window._printDateFilter = null;
+      } else {
+        window._printDateFilter = (from || to) ? { from, to } : null;
+      }
+      closePrintModal();
+      setActiveTabUI(sec);
+
+      const restoreAfterPrint = () => {
+        window._printDateFilter = null;
+        document.getElementById('searchCliente').value = prevCli;
+        document.getElementById('searchCompagnia').value = prevComp;
+        document.getElementById('expFrom').value = prevFrom;
+        document.getElementById('expTo').value = prevTo;
+        setActiveTabUI(prevTab);
+        window.removeEventListener('afterprint', restoreAfterPrint);
+      };
+      window.addEventListener('afterprint', restoreAfterPrint);
+      setTimeout(() => window.print(), 120);
+    });
+
+    // --- Statistiche Modal ---
+    const statsModal = document.getElementById('statsModal');
+    const closeStatsModal = () => statsModal.classList.add('hidden');
+    document.getElementById('btnStats').addEventListener('click', () => {
+      renderStats();
+      statsModal.classList.remove('hidden');
+    });
+    document.getElementById('btnCloseStatsModal').addEventListener('click', closeStatsModal);
+    document.getElementById('statsType').addEventListener('change', renderStats);
+    document.getElementById('statsScope').addEventListener('change', renderStats);
+
+    function renderStats() {
+      const type = document.getElementById('statsType').value;
+      const scope = document.getElementById('statsScope').value;
+
+      const list = policies.filter(p => {
+        if (scope === 'active') return !p.persa && !p.sospesa;
+        if (scope === 'portfolio') return !p.persa;
+        return true;
+      });
+
+      const totalImporto = list.reduce((s, p) => s + normalizeEuro(p.importo), 0);
+      const uniqueTarghe = new Set(list.map(p => {
+        const t = String(p.targa || '').trim().toUpperCase();
+        return t && t !== '—' && t !== '?' ? `T:${t}` : `C:${(p.cliente || '').trim().toLowerCase()}|${p.tipo || ''}|${(p.compagnia || '').trim().toLowerCase()}`;
+      })).size;
+      const avgImporto = list.length ? totalImporto / list.length : 0;
+      const incassateTot = list.filter(p => p.incassata === 'si').reduce((s, p) => s + normalizeEuro(p.importo), 0);
+
+      document.getElementById('statsKpis').innerHTML = `
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div class="text-[11px] font-semibold text-slate-500">Polizze / Rate</div>
+          <div class="text-lg font-extrabold text-slate-900 mt-0.5">${list.length}</div>
+          <div class="text-[10px] text-slate-500">Uniche: ${uniqueTarghe}</div>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div class="text-[11px] font-semibold text-slate-500">Totale Importo</div>
+          <div class="text-lg font-extrabold text-slate-900 mt-0.5 tabular-nums">${formatEUR(totalImporto)}</div>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div class="text-[11px] font-semibold text-slate-500">Media per riga</div>
+          <div class="text-lg font-extrabold text-slate-900 mt-0.5 tabular-nums">${formatEUR(avgImporto)}</div>
+        </div>
+        <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+          <div class="text-[11px] font-semibold text-emerald-700">Totale Incassato</div>
+          <div class="text-lg font-extrabold text-emerald-900 mt-0.5 tabular-nums">${formatEUR(incassateTot)}</div>
+        </div>
+      `;
+
+      const groups = new Map();
+      const addGroup = (key, amount) => {
+        const prev = groups.get(key) || { label: key, count: 0, total: 0 };
+        prev.count += 1;
+        prev.total += amount;
+        groups.set(key, prev);
+      };
+
+      const container = document.getElementById('statsContent');
+
+      if (type === 'tessereAci') {
+        const aciRows = list.filter(p => {
+          const hasTessera = Array.isArray(p.garanzie) && p.garanzie.some(g => String(g).toLowerCase() === 'tessera');
+          const isRinnSi = String(p.rinnovo || '').trim().toLowerCase() === 'si';
+          return isRinnSi && (hasTessera || String(p.tipo || '').toUpperCase() === 'ACI');
+        }).sort((a, b) => (a.cliente || '').localeCompare(b.cliente || ''));
+
+        if (aciRows.length === 0) {
+          container.innerHTML = '<div class="text-sm text-slate-500 py-6 text-center">Nessuna Tessera ACI in rinnovo trovata in questo ambito.</div>';
+          return;
+        }
+        const totAciVal = aciRows.reduce((s, p) => {
+          return s + (String(p.tipo || '').toUpperCase() === 'ACI' ? normalizeEuro(p.importo) : ACI_FEE);
+        }, 0);
+        container.innerHTML = `
+          <div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-amber-950">
+            <span>Totale Tessere ACI in rinnovo: ${aciRows.length}</span>
+            <span>Totale Importo: ${formatEUR(totAciVal)}</span>
+          </div>
+          <div class="rounded-xl border border-slate-200 overflow-hidden">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-50 text-slate-600 text-[10px] uppercase border-b border-slate-200">
+                <tr>
+                  <th class="py-2 px-3">Cliente</th>
+                  <th class="py-2 px-3">Targa</th>
+                  <th class="py-2 px-3">Compagnia</th>
+                  <th class="py-2 px-3">Scadenza</th>
+                  <th class="py-2 px-3 text-right">Importo ACI</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200">
+                ${aciRows.map(p => {
+                  const val = String(p.tipo || '').toUpperCase() === 'ACI' ? normalizeEuro(p.importo) : ACI_FEE;
+                  return `
+                    <tr>
+                      <td class="py-2 px-3 font-semibold text-slate-900">${escapeHtml(p.cliente)}</td>
+                      <td class="py-2 px-3 font-mono text-[11px]">${escapeHtml(p.targa || '—')}</td>
+                      <td class="py-2 px-3">${escapeHtml(p.compagnia || '—')}</td>
+                      <td class="py-2 px-3 tabular-nums">${formatDateIT(p.data)}</td>
+                      <td class="py-2 px-3 text-right font-bold tabular-nums">${formatEUR(val)}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+        return;
+      }
+
+      if (type === 'listaClienti') {
+        const clientMap = new Map();
+        list.forEach(p => {
+          const name = String(p.cliente || 'Senza nome').trim() || 'Senza nome';
+          const key = name.toLowerCase();
+          const cur = clientMap.get(key) || { name, count: 0, total: 0 };
+          cur.count += 1;
+          cur.total += normalizeEuro(p.importo);
+          clientMap.set(key, cur);
+        });
+        const clientRows = Array.from(clientMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+        if (clientRows.length === 0) {
+          container.innerHTML = '<div class="text-sm text-slate-500 py-6 text-center">Nessun cliente trovato.</div>';
+          return;
+        }
+        const totPol = clientRows.reduce((s, r) => s + r.count, 0);
+        container.innerHTML = `
+          <div class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-900">
+            <span>Totale Clienti: ${clientRows.length}</span>
+            <span>Totale Polizze / Rate: ${totPol}</span>
+          </div>
+          <div class="rounded-xl border border-slate-200 overflow-hidden">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-50 text-slate-600 text-[10px] uppercase border-b border-slate-200">
+                <tr>
+                  <th class="py-2 px-3">Cliente</th>
+                  <th class="py-2 px-3 text-right">N. Polizze</th>
+                  <th class="py-2 px-3 text-right">Totale Importo</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200">
+                ${clientRows.map(r => `
+                  <tr>
+                    <td class="py-2 px-3 font-semibold text-slate-900">${escapeHtml(r.name)}</td>
+                    <td class="py-2 px-3 text-right font-bold tabular-nums">${r.count}</td>
+                    <td class="py-2 px-3 text-right font-bold tabular-nums">${formatEUR(r.total)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+        return;
+      }
+
+      if (type === 'clientiPerCompagnia') {
+        const compMap = new Map();
+        list.forEach(p => {
+          const comp = (p.compagnia || 'Non specificata').trim().toUpperCase() || 'NON SPECIFICATA';
+          const cliKey = String(p.cliente || '').trim().toLowerCase();
+          const cur = compMap.get(comp) || { label: comp, clients: new Set(), count: 0, total: 0 };
+          if (cliKey) cur.clients.add(cliKey);
+          cur.count += 1;
+          cur.total += normalizeEuro(p.importo);
+          compMap.set(comp, cur);
+        });
+        const compRows = Array.from(compMap.values()).sort((a, b) => b.clients.size - a.clients.size || b.total - a.total);
+        if (compRows.length === 0) {
+          container.innerHTML = '<div class="text-sm text-slate-500 py-6 text-center">Nessun dato disponibile.</div>';
+          return;
+        }
+        const maxCli = Math.max(...compRows.map(r => r.clients.size), 1);
+        container.innerHTML = compRows.map(r => {
+          const barW = Math.max(2, Math.round((r.clients.size / maxCli) * 100));
+          return `
+            <div class="rounded-xl border border-slate-200 p-3 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="font-bold text-slate-900">${escapeHtml(r.label)}</span>
+                <div class="flex items-center gap-3 tabular-nums">
+                  <span class="text-violet-700 font-bold">${r.clients.size} ${r.clients.size === 1 ? 'cliente' : 'clienti'}</span>
+                  <span class="text-slate-600 font-semibold">${r.count} ${r.count === 1 ? 'polizza' : 'polizze'}</span>
+                  <span class="font-extrabold text-slate-900">${formatEUR(r.total)}</span>
+                </div>
+              </div>
+              <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                <div class="h-full bg-violet-600 rounded-full" style="width:${barW}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+        return;
+      }
+
+      if (type === 'polizzePerse' || type === 'polizzeSospese' || type === 'portafoglio') {
+        const subList = type === 'polizzePerse'
+          ? policies.filter(p => p.persa)
+          : (type === 'polizzeSospese' ? policies.filter(p => !p.persa && p.sospesa) : policies.filter(p => !p.persa));
+        subList.sort((a, b) => (a.data || '').localeCompare(b.data || ''));
+        if (subList.length === 0) {
+          container.innerHTML = '<div class="text-sm text-slate-500 py-6 text-center">Nessuna polizza presente in questa lista.</div>';
+          return;
+        }
+        const subTot = subList.reduce((s, p) => s + normalizeEuro(p.importo), 0);
+        const titleLbl = type === 'polizzePerse' ? 'Polizze Perse' : (type === 'polizzeSospese' ? 'Polizze Sospese' : 'Portafoglio (Attive + Sospese)');
+        container.innerHTML = `
+          <div class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-900">
+            <span>${titleLbl}: ${subList.length}</span>
+            <span>Totale Importo: ${formatEUR(subTot)}</span>
+          </div>
+          <div class="rounded-xl border border-slate-200 overflow-hidden">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-50 text-slate-600 text-[10px] uppercase border-b border-slate-200">
+                <tr>
+                  <th class="py-2 px-2.5">Scadenza</th>
+                  <th class="py-2 px-2.5">Cliente</th>
+                  <th class="py-2 px-2.5">Targa</th>
+                  <th class="py-2 px-2.5">Compagnia</th>
+                  <th class="py-2 px-2.5">Stato</th>
+                  <th class="py-2 px-2.5 text-right">Importo</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200">
+                ${subList.map(p => {
+                  const st = getStatusInfo(p);
+                  return `
+                    <tr>
+                      <td class="py-2 px-2.5 tabular-nums">${formatDateIT(p.data)}</td>
+                      <td class="py-2 px-2.5 font-semibold text-slate-900">${escapeHtml(p.cliente)}</td>
+                      <td class="py-2 px-2.5 font-mono text-[11px]">${escapeHtml(p.targa || '—')}</td>
+                      <td class="py-2 px-2.5">${escapeHtml(p.compagnia || '—')}</td>
+                      <td class="py-2 px-2.5"><span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold ${st.badgeClass}">${escapeHtml(st.label)}</span></td>
+                      <td class="py-2 px-2.5 text-right font-bold tabular-nums">${formatEUR(normalizeEuro(p.importo))}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+        return;
+      }
+
+      if (type === 'mesePerMese') {
+        list.filter(p => p.data && p.data.length >= 7).forEach(p => {
+          addGroup(p.data.slice(0, 7), normalizeEuro(p.importo));
+        });
+      }
+
+      const rows = Array.from(groups.values()).sort((a, b) => a.label.localeCompare(b.label));
+
+      if (rows.length === 0) {
+        container.innerHTML = '<div class="text-sm text-slate-500 py-6 text-center">Nessun dato disponibile per questa statistica.</div>';
+        return;
+      }
+
+      const maxVal = Math.max(...rows.map(r => r.total), 1);
+      const sumTotal = rows.reduce((s, r) => s + r.total, 0) || 1;
+
+      container.innerHTML = rows.map(r => {
+        const pct = Math.round((r.total / sumTotal) * 100);
+        const barW = Math.max(2, Math.round((r.total / maxVal) * 100));
+        return `
+          <div class="rounded-xl border border-slate-200 p-3 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="font-bold text-slate-900">${escapeHtml(r.label)}</span>
+              <div class="flex items-center gap-3 tabular-nums">
+                <span class="text-slate-600 font-semibold">${r.count} ${r.count === 1 ? 'polizza' : 'polizze'}</span>
+                <span class="font-extrabold text-slate-900">${formatEUR(r.total)} (${pct}%)</span>
+              </div>
+            </div>
+            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full bg-violet-600 rounded-full" style="width:${barW}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    document.getElementById('chkSelectAll').addEventListener('change', e => {
+      const checked = e.target.checked;
+      document.querySelectorAll('#policyTbody input[data-select-id]').forEach(cb => {
+        cb.checked = checked;
+        if (checked) selectedIds.add(cb.dataset.selectId);
+        else selectedIds.delete(cb.dataset.selectId);
+      });
+    });
+
+    function applyBulkPaid(targetValue) {
+      if (currentTab !== 'active') return;
+      const targets = policies.filter(p => !p.persa && selectedIds.has(p.id));
+      if (targets.length === 0) {
+        showMessage('Seleziona prima una o più righe tramite le caselle di spunta.', 'error');
+        return;
+      }
+      const today = todayISO();
+      targets.forEach(p => {
+        p.incassata = targetValue;
+        if (targetValue === 'si') {
+          if (!p.dataIncasso) p.dataIncasso = today;
+        } else {
+          p.dataIncasso = '';
+        }
+      });
+      selectedIds.clear();
+      saveStorage();
+      render();
+      showMessage(`Stato incasso impostato su ${targetValue.toUpperCase()} per ${targets.length} ${targets.length === 1 ? 'polizza selezionata' : 'polizze selezionate'}.`);
+    }
+
+    document.getElementById('btnBulkPaidYes').addEventListener('click', () => applyBulkPaid('si'));
+    document.getElementById('btnBulkPaidNo').addEventListener('click', () => applyBulkPaid('no'));
+
+    document.getElementById('btnClearAll').addEventListener('click', e => {
+      if (policies.length === 0) {
+        showMessage('La lista è già vuota.', 'error');
+        return;
+      }
+      showConfirm(`Svuotare completamente la lista (${policies.length} polizze)? L'operazione non è annullabile.`, () => {
+        policies = [];
+        selectedIds.clear();
+        saveStorage();
+        render();
+        showMessage('Lista svuotata correttamente.');
+      }, 'Svuota tutto', 'bg-red-600 hover:bg-red-500', e.currentTarget);
+    });
+
+    // Init
+    loadStorage();
+    propagateRenewalDatesForSameTarga();
+    setQuickRange('30d');
+    render();
+  </script>
+</body>
+</html>
